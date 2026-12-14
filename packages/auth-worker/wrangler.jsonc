@@ -106,13 +106,13 @@
         "AUTH_COOKIE_DOMAIN": "domon.ai",
         "APP_SSO_ENABLED": "1",
         "STORE_OAUTH_CLIENT_SOURCES": "domon-store",
-        "STORE_OAUTH_CALLBACKS": "https://store.aiapp.run/auth/callback",
+        "STORE_OAUTH_CALLBACKS": "https://store.aiapp.run/auth/callback,https://aiapp.run/auth/callback",
         "DSH_OAUTH_CLIENT_SOURCES": "domon-dsh",
-        "DSH_OAUTH_CALLBACKS": "https://domon.ai/auth/callback",
+        "DSH_OAUTH_CALLBACKS": "https://domon.ai/auth/callback,https://domon.aiapp.run/auth/callback,https://dsh.aiapp.run/auth/callback",
         "GITCELL_OAUTH_CLIENT_SOURCES": "domon-git",
         "GITCELL_OAUTH_CALLBACKS": "https://git.aiapp.run/user/oauth2/domon-git/callback,https://gitcell.dev/user/oauth2/domon-git/callback",
-        "COMFYUI_OAUTH_CLIENT_SOURCES": "",
-        "COMFYUI_OAUTH_CALLBACKS": ""
+        "COMFYUI_OAUTH_CLIENT_SOURCES": "domon-comfyui",
+        "COMFYUI_OAUTH_CALLBACKS": "https://comfyui.aiapp.run/auth/callback"
       }
     }
   }
