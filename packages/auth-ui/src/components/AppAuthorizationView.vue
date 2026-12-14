@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession } from '../lib/auth-client';
+import { DEFAULT_AUTH_BRAND, fetchAuthBrand } from '../lib/brand';
 import { fetchBoundedJson } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
 import {
@@ -26,8 +27,18 @@ const loginPath = computed(() =>
   context.value ? `/auth/?redirect=${encodeURIComponent(context.value.authorizePath)}` : '/auth/',
 );
 
+let cancelled = false;
+onUnmounted(() => {
+  cancelled = true;
+});
+
 onMounted(async () => {
-  document.title = 'Authorize App · DomonAI';
+  document.title = `Authorize App · ${DEFAULT_AUTH_BRAND.name}`;
+  void fetchAuthBrand().then((loaded) => {
+    if (cancelled) return;
+    document.title = `Authorize App · ${loaded.name}`;
+    document.documentElement.style.setProperty('--color-primary', loaded.accentColor);
+  });
   try {
     const raw = await fetchBoundedJson('/api/app-identity/context', 'Unavailable', {
       method: 'POST',
