@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DEFAULT_AUTH_BRAND, fetchAuthBrand, parseAuthBrandPayload } from '../src/lib/brand.ts';
+
+test('parseAuthBrandPayload validates white-label payloads and rejects unsafe/bidi/invalid accent values', () => {
+  assert.deepEqual(
+    parseAuthBrandPayload({
+      name: 'Domon AI',
+      subtitle: 'Domon Identity',
+      accentColor: '#243B5A',
+    }),
+    {
+      name: 'Domon AI',
+      subtitle: 'Domon Identity',
+      accentColor: '#243B5A',
+    },
+  );
+
+  assert.deepEqual(
+    parseAuthBrandPayload({
+      name: 'Evil\u202EBrand',
+      subtitle: '',
+      accentColor: 'javascript:alert(1)',
+    }),
+    DEFAULT_AUTH_BRAND,
+  );
+  assert.deepEqual(parseAuthBrandPayload(null), DEFAULT_AUTH_BRAND);
+});
+
+test('fetchAuthBrand reads /api/auth/brand and cancels non-OK bodies before falling back', async () => {
+  const loaded = await fetchAuthBrand(async () =>
+    Response.json({ name: 'Custom Org', subtitle: 'SSO', accentColor: '#123456' }),
+  );
+  assert.deepEqual(loaded, { name: 'Custom Org', subtitle: 'SSO', accentColor: '#123456' });
+
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('server error'));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const fallback = await fetchAuthBrand(async () => new Response(body, { status: 503 }));
+  assert.deepEqual(fallback, DEFAULT_AUTH_BRAND);
+  assert.equal(cancelled, true);
+});

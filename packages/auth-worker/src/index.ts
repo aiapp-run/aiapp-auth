@@ -43,9 +43,9 @@ export {
   type ManagedOAuthClient,
 } from './lib/managed-clients';
 export {
-  createDomonSessionVerifier,
-  type DomonSessionVerifierOptions,
-  type DomonVerifiedUser,
+  createAiappSessionVerifier,
+  type AiappSessionVerifierOptions,
+  type AiappVerifiedUser,
 } from './verify-session';
 
 export function readRequestCf(raw: unknown): Parameters<typeof createAuth>[1] {

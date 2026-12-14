@@ -25,7 +25,7 @@ import { appIdentityRouter } from '../src/routes/app-identity';
 import { authUiRouter } from '../src/routes/auth-ui';
 import { dshRouter } from '../src/routes/dsh';
 import { productAuthRouter } from '../src/routes/product-auth';
-import { createDomonSessionVerifier } from '../src/verify-session';
+import { createAiappSessionVerifier } from '../src/verify-session';
 import {
   verifyWebSessionCsrf,
   webSessionCsrf,
@@ -117,7 +117,7 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
-  it('createDomonSessionVerifier calls fetch unbound (strict-this) and rejects prototype-polluted upstream JSON', async () => {
+  it('createAiappSessionVerifier calls fetch unbound (strict-this) and rejects prototype-polluted upstream JSON', async () => {
     const strictFetch = function (this: unknown, input: RequestInfo | URL): Promise<Response> {
       if (this !== undefined) {
         throw new TypeError('Illegal invocation');
@@ -133,7 +133,7 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
       );
     };
 
-    const verifier = createDomonSessionVerifier({
+    const verifier = createAiappSessionVerifier({
       issuerOrigin: 'https://auth.example.test',
       clientId: 'cid',
       clientSecret: 'csec',
@@ -825,7 +825,7 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
 
   it('Wave 56: verify-session rejects malformed cookies, control-char/oversized tokens, and expired sessions fail-closed', async () => {
     let fetchCalls = 0;
-    const verifier = createDomonSessionVerifier({
+    const verifier = createAiappSessionVerifier({
       issuerOrigin: 'https://domon.test',
       fetch: async () => {
         fetchCalls += 1;
@@ -849,7 +849,7 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     }
     expect(fetchCalls).toBe(0);
 
-    const expiredVerifier = createDomonSessionVerifier({
+    const expiredVerifier = createAiappSessionVerifier({
       issuerOrigin: 'https://domon.test',
       fetch: async () => new Response(JSON.stringify({ user: null }), { status: 401 }),
     });
@@ -971,9 +971,9 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(extractBearerHeaderToken('Basic abc')).toBeNull();
   });
 
-  it('Wave 130: createDomonSessionVerifier rejects pre-trim control chars in x-aiapp-session and duplicate auth cookies with 0 fetch', async () => {
+  it('Wave 130: createAiappSessionVerifier rejects pre-trim control chars in x-aiapp-session and duplicate auth cookies with 0 fetch', async () => {
     let fetchCalls = 0;
-    const verifier = createDomonSessionVerifier({
+    const verifier = createAiappSessionVerifier({
       issuerOrigin: 'https://auth.domon.example',
       fetch: async () => {
         fetchCalls += 1;
@@ -1075,9 +1075,9 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(counts.slice().sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
   });
 
-  it('Wave 195B: createDomonSessionVerifier fails closed on timeout/abort without leaking clientSecret', async () => {
-    const { createDomonSessionVerifier } = await import('../src/verify-session');
-    const verifier = createDomonSessionVerifier({
+  it('Wave 195B: createAiappSessionVerifier fails closed on timeout/abort without leaking clientSecret', async () => {
+    const { createAiappSessionVerifier } = await import('../src/verify-session');
+    const verifier = createAiappSessionVerifier({
       issuerOrigin: 'https://domon.test',
       clientId: 'cli-1',
       clientSecret: 'super-secret-client-195',
@@ -1142,9 +1142,9 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(emptyExpRes.status).toBe(400);
   });
 
-  it('Wave 201B: createDomonSessionVerifier normalizes negative/NaN/Infinity timeoutMs before AbortSignal.timeout', async () => {
+  it('Wave 201B: createAiappSessionVerifier normalizes negative/NaN/Infinity timeoutMs before AbortSignal.timeout', async () => {
     for (const badTimeout of [-10, 0, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const verifier = createDomonSessionVerifier({
+      const verifier = createAiappSessionVerifier({
         issuerOrigin: 'https://domon.test',
         timeoutMs: badTimeout,
         fetch: async (_input, init) => {
@@ -1160,9 +1160,9 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     }
   });
 
-  it('Wave 203B: createDomonSessionVerifier cancels response body on 401 and 503 responses', async () => {
+  it('Wave 203B: createAiappSessionVerifier cancels response body on 401 and 503 responses', async () => {
     let cancelled401 = false;
-    const v401 = createDomonSessionVerifier({
+    const v401 = createAiappSessionVerifier({
       issuerOrigin: 'https://domon.test',
       fetch: async () =>
         new Response(
@@ -1178,7 +1178,7 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(cancelled401).toBe(true);
 
     let cancelled503 = false;
-    const v503 = createDomonSessionVerifier({
+    const v503 = createAiappSessionVerifier({
       issuerOrigin: 'https://domon.test',
       fetch: async () =>
         new Response(
@@ -1388,11 +1388,11 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(hasPrototypePollutionKey(wide)).toBe(true);
   });
 
-  it('createDomonSessionVerifier enforces redirect:manual and cancels 3xx bodies fail-closed', async () => {
-    const { createDomonSessionVerifier } = await import('../src/verify-session');
+  it('createAiappSessionVerifier enforces redirect:manual and cancels 3xx bodies fail-closed', async () => {
+    const { createAiappSessionVerifier } = await import('../src/verify-session');
     const seenRedirects: Array<string | undefined> = [];
     let cancelledCount = 0;
-    const verifier = createDomonSessionVerifier({
+    const verifier = createAiappSessionVerifier({
       issuerOrigin: 'https://auth.example.com',
       clientId: 'store_1',
       clientSecret: 'secret_1',

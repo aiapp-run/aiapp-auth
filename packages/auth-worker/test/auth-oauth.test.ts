@@ -2,7 +2,7 @@ import { env, SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import type { IncomingMessage } from 'node:http';
 import {
-  createDomonSessionVerifier,
+  createAiappSessionVerifier,
   ensureManagedOAuthClient,
   managedClientRegistrationSecret,
   type DomonAuthBindings,
@@ -125,7 +125,7 @@ describe('domon-auth-worker real Worker auth, OAuth2/PKCE, and ZA01 verifySessio
     expect(comfyClient.callback).toBe('https://comfyui.domon.test/auth/callback');
   });
 
-  it('completes OAuth2/PKCE flow and verifies tokens through ZA01 createDomonSessionVerifier', async () => {
+  it('completes OAuth2/PKCE flow and verifies tokens through ZA01 createAiappSessionVerifier', async () => {
     await ensureManagedOAuthClient(workerEnv, 'store', 'domon-store');
     const clientSecret = await managedClientRegistrationSecret(workerEnv, 'store', 'domon-store');
 
@@ -185,7 +185,7 @@ describe('domon-auth-worker real Worker auth, OAuth2/PKCE, and ZA01 verifySessio
     const tokenJson = (await tokenRes.json()) as { access_token: string; token_type: string };
     expect(tokenJson.access_token).toBeTruthy();
 
-    const verifySession = createDomonSessionVerifier({
+    const verifySession = createAiappSessionVerifier({
       issuerOrigin: 'https://domon.test',
       clientId: 'store_domon-store',
       clientSecret,
@@ -308,7 +308,7 @@ describe('domon-auth-worker real Worker auth, OAuth2/PKCE, and ZA01 verifySessio
       const tokenJson = (await tokenRes.json()) as { access_token: string };
       expect(tokenJson.access_token).toBeTruthy();
 
-      const verifySession = createDomonSessionVerifier({
+      const verifySession = createAiappSessionVerifier({
         issuerOrigin: 'https://domon.test',
         clientId: managed.clientId,
         clientSecret,
@@ -531,7 +531,7 @@ describe('domon-auth-worker real Worker auth, OAuth2/PKCE, and ZA01 verifySessio
     });
     expect([400, 401]).toContain(dupSessionPost.status);
 
-    const verifySession = createDomonSessionVerifier({
+    const verifySession = createAiappSessionVerifier({
       issuerOrigin: 'https://domon.test',
       clientId: 'store_domon-store',
       clientSecret,
@@ -677,7 +677,7 @@ describe('domon-auth-worker real Worker auth, OAuth2/PKCE, and ZA01 verifySessio
     expect(signUpRes.status).toBe(200);
     const cookie = extractCookieHeader(signUpRes.headers.getSetCookie());
 
-    const verifySession = createDomonSessionVerifier({
+    const verifySession = createAiappSessionVerifier({
       issuerOrigin: 'https://domon.test',
       clientId: 'store_domon-store',
       clientSecret,

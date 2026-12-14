@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession, signIn, signUp } from '../lib/auth-client';
+import { DEFAULT_AUTH_BRAND, fetchAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { sanitizeUiErrorMessage } from '../lib/bounded-json';
 import { entryRedirectTarget, navigateToTarget, redirectFromLocation } from '../lib/redirect';
 
@@ -10,6 +11,7 @@ const tab = ref<'login' | 'register'>('login');
 const checkingSession = ref(true);
 const busy = ref(false);
 const errorMessage = ref('');
+const brand = ref<AuthBrandConfig>(DEFAULT_AUTH_BRAND);
 
 const email = ref('');
 const password = ref('');
@@ -29,6 +31,12 @@ onUnmounted(() => {
 });
 
 onMounted(async () => {
+  void fetchAuthBrand().then((loaded) => {
+    if (sessionCheckCancelled) return;
+    brand.value = loaded;
+    document.title = `${loaded.name} · Account`;
+    document.documentElement.style.setProperty('--color-primary', loaded.accentColor);
+  });
   const target = entryRedirectTarget(redirectFromLocation());
   try {
     const { data } = await getSession();
@@ -53,7 +61,7 @@ async function submit() {
       const res = await signUp.email({
         email: email.value.trim(),
         password: password.value,
-        name: name.value.trim() || email.value.trim().split('@')[0] || 'Domon User',
+        name: name.value.trim() || email.value.trim().split('@')[0] || 'User',
       });
       if (res.error) {
         errorMessage.value = sanitizeUiErrorMessage(res.error, 'Registration failed');
@@ -82,7 +90,7 @@ async function submit() {
   <main class="domon-auth-shell">
     <section class="domon-auth-card" aria-labelledby="domon-auth-title">
       <header class="domon-auth-header">
-        <h1 id="domon-auth-title">DomonAI</h1>
+        <h1 id="domon-auth-title">{{ brand.name }}</h1>
         <div class="domon-auth-tabs" role="tablist">
           <button
             type="button"
