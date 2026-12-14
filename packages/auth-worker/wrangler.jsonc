@@ -1,0 +1,120 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aiapp-auth",
+  "main": "src/worker.ts",
+  "assets": {
+    "directory": "../auth-ui/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "compatibility_date": "2026-07-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DATABASE",
+      "database_name": "aiapp-auth-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../drizzle"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  "vars": {
+    "PUBLIC_BASE_URL": "http://127.0.0.1:19740",
+    "AUTH_BRAND_NAME": "AI App Auth",
+    "APP_SSO_ENABLED": "1",
+    "STORE_OAUTH_CLIENT_SOURCES": "domon-store",
+    "DSH_OAUTH_CLIENT_SOURCES": "domon-dsh",
+    "GITCELL_OAUTH_CLIENT_SOURCES": "",
+    "COMFYUI_OAUTH_CLIENT_SOURCES": ""
+  },
+  "env": {
+    "staging": {
+      "name": "aiapp-auth-staging",
+      "workers_dev": false,
+      "routes": [
+        {
+          "pattern": "staging-auth.aiapp.run",
+          "custom_domain": true
+        }
+      ],
+      "assets": {
+        "directory": "../auth-ui/dist",
+        "binding": "ASSETS",
+        "run_worker_first": true
+      },
+      "d1_databases": [
+        {
+          "binding": "DATABASE",
+          "database_name": "aiapp-auth-db-staging",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "../../drizzle"
+        }
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "KV",
+          "id": "00000000000000000000000000000000"
+        }
+      ],
+      "vars": {
+        "PUBLIC_BASE_URL": "https://staging-auth.aiapp.run",
+        "AUTH_BRAND_NAME": "AI App Auth",
+        "APP_SSO_ENABLED": "1",
+        "STORE_OAUTH_CLIENT_SOURCES": "domon-store",
+        "STORE_OAUTH_CALLBACKS": "https://staging-store.aiapp.run/auth/callback",
+        "DSH_OAUTH_CLIENT_SOURCES": "domon-dsh",
+        "DSH_OAUTH_CALLBACKS": "https://staging-dsh.aiapp.run/auth/callback,https://staging-domon.aiapp.run/auth/callback",
+        "GITCELL_OAUTH_CLIENT_SOURCES": "domon-git",
+        "GITCELL_OAUTH_CALLBACKS": "https://staging-git.aiapp.run/user/oauth2/domon-git/callback",
+        "COMFYUI_OAUTH_CLIENT_SOURCES": "domon-comfyui",
+        "COMFYUI_OAUTH_CALLBACKS": "https://staging-comfyui.aiapp.run/auth/callback"
+      }
+    },
+    "production": {
+      "name": "domon-auth-worker-prod",
+      "workers_dev": false,
+      "routes": [
+        { "pattern": "auth.domon.ai", "custom_domain": true }
+      ],
+      "assets": {
+        "directory": "../auth-ui/dist",
+        "binding": "ASSETS",
+        "run_worker_first": true
+      },
+      "d1_databases": [
+        {
+          "binding": "DATABASE",
+          "database_name": "domon-auth-db-prod",
+          "database_id": "8aad2bfd-d93d-4ff6-9845-ce75b8336ed0",
+          "migrations_dir": "../../drizzle"
+        }
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "KV",
+          "id": "b09bbb497ded476c93c896fa0a7f965f"
+        }
+      ],
+      "vars": {
+        "PUBLIC_BASE_URL": "https://auth.domon.ai",
+        "AUTH_BRAND_NAME": "Domon AI",
+        "AUTH_COOKIE_DOMAIN": "domon.ai",
+        "DOMON_COOKIE_DOMAIN": "domon.ai",
+        "APP_SSO_ENABLED": "1",
+        "STORE_OAUTH_CLIENT_SOURCES": "domon-store",
+        "STORE_OAUTH_CALLBACKS": "https://store.aiapp.run/auth/callback",
+        "DSH_OAUTH_CLIENT_SOURCES": "domon-dsh",
+        "DSH_OAUTH_CALLBACKS": "https://domon.ai/auth/callback",
+        "GITCELL_OAUTH_CLIENT_SOURCES": "domon-git",
+        "GITCELL_OAUTH_CALLBACKS": "https://git.aiapp.run/user/oauth2/domon-git/callback,https://gitcell.dev/user/oauth2/domon-git/callback",
+        "COMFYUI_OAUTH_CLIENT_SOURCES": "",
+        "COMFYUI_OAUTH_CALLBACKS": ""
+      }
+    }
+  }
+}

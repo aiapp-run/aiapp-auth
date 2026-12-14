@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+dist-worker/
+packages/auth-ui/dist/
+packages/auth-worker/dist-worker/
+.dev.vars

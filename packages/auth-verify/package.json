@@ -1,0 +1,19 @@
+{
+  "name": "@aiapp-run/auth-verify",
+  "version": "0.1.0",
+  "description": "Brand-neutral session verifier, request guards, and bounded JSON helpers for AI App hosts.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./verify-session": "./src/verify-session.ts",
+    "./request-guards": "./src/request-guards.ts",
+    "./bounded-json": "./src/bounded-json.ts"
+  },
+  "scripts": {
+    "typecheck": "../../packages/auth-worker/node_modules/.bin/tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0"
+  }
+}

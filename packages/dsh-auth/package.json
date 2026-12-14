@@ -1,0 +1,32 @@
+{
+  "name": "@aiapp-run/dsh-auth",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./lib/host.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "package.json",
+    "icon.svg",
+    "locale"
+  ],
+  "scripts": {
+    "typecheck": "../../packages/auth-worker/node_modules/.bin/tsc --noEmit",
+    "build": "node ./scripts/build-lib.mjs",
+    "test": "node --test --test-concurrency=1 ./test/dsh-auth.test.ts"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "icon": "./icon.svg"
+}

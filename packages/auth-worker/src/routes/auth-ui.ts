@@ -1,0 +1,194 @@
+import { Hono, type Context } from 'hono';
+import {
+  acceptsMediaType,
+  cancelResponseBody,
+  jsonNoStoreResponse,
+  methodNotAllowedResponse,
+  notAcceptableResponse,
+} from '../lib/request-guards';
+import type { AuthRouteEnv } from '../lib/web-session';
+
+export const ACCOUNT_PANELS = [
+  'connections',
+  'app-permissions',
+  'profile',
+  'bots',
+  'publisher',
+] as const;
+
+export type AccountPanel = (typeof ACCOUNT_PANELS)[number];
+
+export function parseAccountPanel(raw: unknown): AccountPanel | null {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  for (const panel of ACCOUNT_PANELS) {
+    if (raw === panel) {
+      return panel;
+    }
+  }
+  return null;
+}
+
+type QueryPanelResult =
+  | { readonly present: false }
+  | { readonly present: true; readonly panel: AccountPanel | null };
+
+function readValidatedQueryPanel(url: URL): QueryPanelResult {
+  const values = url.searchParams.getAll('panel');
+  if (values.length === 0) {
+    return { present: false };
+  }
+  if (values.length !== 1) {
+    return { present: true, panel: null };
+  }
+  return { present: true, panel: parseAccountPanel(values[0]) };
+}
+
+function invalidPanelResponse(): Response {
+  return jsonNoStoreResponse(
+    { error: 'INVALID_ACCOUNT_PANEL' },
+    400,
+    { 'Cache-Control': 'private, no-store' },
+  );
+}
+
+function redirectToPanel(c: Context<AuthRouteEnv>, panel: AccountPanel | null): Response {
+  c.header('Cache-Control', 'private, no-store');
+  return c.redirect(panel ? `/auth/?panel=${panel}` : '/auth/', 302);
+}
+
+const AUTH_UI_SPA_PATHS = new Set([
+  '/auth/',
+  '/auth/login',
+  '/auth/app-login',
+  '/auth/app-consent',
+  '/auth/apps',
+]);
+
+const AUTH_UI_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+export const authUiRouter = new Hono<AuthRouteEnv>();
+
+authUiRouter.get('/', (c, next) => {
+  const panelQuery = readValidatedQueryPanel(new URL(c.req.url));
+  if (!panelQuery.present) {
+    return next();
+  }
+  if (!panelQuery.panel) {
+    return invalidPanelResponse();
+  }
+  return redirectToPanel(c, panelQuery.panel);
+});
+
+function handleAccountRoot(c: Context<AuthRouteEnv>): Response {
+  const panelQuery = readValidatedQueryPanel(new URL(c.req.url));
+  if (panelQuery.present && !panelQuery.panel) {
+    return invalidPanelResponse();
+  }
+  return redirectToPanel(c, panelQuery.present ? panelQuery.panel : null);
+}
+
+function handleAccountPanel(c: Context<AuthRouteEnv>): Response {
+  const panel = parseAccountPanel(c.req.param('panel'));
+  if (!panel) {
+    return invalidPanelResponse();
+  }
+  return redirectToPanel(c, panel);
+}
+
+authUiRouter.get('/account', handleAccountRoot);
+authUiRouter.get('/account/:panel', handleAccountPanel);
+authUiRouter.get('/auth/account', handleAccountRoot);
+authUiRouter.get('/auth/account/:panel', handleAccountPanel);
+
+authUiRouter.get('/auth', (c) => {
+  const url = new URL(c.req.url);
+  const panelQuery = readValidatedQueryPanel(url);
+  if (panelQuery.present && !panelQuery.panel) {
+    return invalidPanelResponse();
+  }
+  c.header('Cache-Control', 'private, no-store');
+  return c.redirect(`/auth/${url.search}`, 302);
+});
+
+authUiRouter.all('/', () => methodNotAllowedResponse(['GET', 'HEAD']));
+authUiRouter.all('/auth', () => methodNotAllowedResponse(['GET', 'HEAD']));
+authUiRouter.all('/auth/account/:panel', () => methodNotAllowedResponse(['GET', 'HEAD']));
+
+authUiRouter.all('/auth/*', async (c) => {
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+    return methodNotAllowedResponse(['GET', 'HEAD']);
+  }
+
+  const assets = c.env.ASSETS;
+  if (!assets) {
+    return jsonNoStoreResponse(
+      {
+        error: 'AUTH_UI_UNAVAILABLE',
+        message: 'Auth UI assets binding is not configured',
+      },
+      503,
+    );
+  }
+
+  const url = new URL(c.req.url);
+  if (AUTH_UI_SPA_PATHS.has(url.pathname)) {
+    if (!acceptsMediaType(c.req.header('accept'), 'text/html')) {
+      return notAcceptableResponse(c.req.method);
+    }
+    const panelQuery = readValidatedQueryPanel(url);
+    if (panelQuery.present && !panelQuery.panel) {
+      return invalidPanelResponse();
+    }
+    const indexUrl = new URL('/', url.origin);
+    const assetRes = await assets.fetch(new Request(indexUrl, c.req.raw));
+    if (!assetRes.ok) {
+      await cancelResponseBody(assetRes);
+      return jsonNoStoreResponse({ error: 'AUTH_UI_INDEX_MISSING', status: assetRes.status }, 503);
+    }
+    const headers = new Headers(assetRes.headers);
+    headers.set('Content-Type', 'text/html; charset=utf-8');
+    headers.set('Cache-Control', 'private, no-store');
+    headers.set('Content-Security-Policy', AUTH_UI_CSP);
+    headers.set('Referrer-Policy', 'no-referrer');
+    headers.set('X-Frame-Options', 'DENY');
+    if (c.req.method === 'HEAD') {
+      await cancelResponseBody(assetRes);
+    }
+    return new Response(c.req.method === 'HEAD' ? null : assetRes.body, {
+      status: 200,
+      headers,
+    });
+  }
+
+  const strippedPath = url.pathname.replace(/^\/auth/, '') || '/';
+  const assetUrl = new URL(`${strippedPath}${url.search}`, url.origin);
+  const assetRes = await assets.fetch(new Request(assetUrl, c.req.raw));
+  if (!assetRes.ok) {
+    await cancelResponseBody(assetRes);
+    return c.notFound();
+  }
+
+  const headers = new Headers(assetRes.headers);
+  if (strippedPath.startsWith('/assets/')) {
+    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  }
+  if (c.req.method === 'HEAD') {
+    await cancelResponseBody(assetRes);
+  }
+  return new Response(c.req.method === 'HEAD' ? null : assetRes.body, {
+    status: assetRes.status,
+    headers,
+  });
+});

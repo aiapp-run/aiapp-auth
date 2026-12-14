@@ -1,0 +1,46 @@
+{
+  "name": "@aiapp-run/auth-worker",
+  "version": "0.1.0",
+  "description": "Brand-neutral AI App identity, OAuth2/PKCE SSO issuer, and ZA01 session verifier.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./verify-session": {
+      "types": "./src/verify-session.ts",
+      "default": "./src/verify-session.ts"
+    }
+  },
+  "scripts": {
+    "build:ui": "pnpm --filter @aiapp-run/auth-ui build",
+    "predev": "pnpm run build:ui",
+    "dev": "wrangler dev",
+    "worker:dev": "vite dev",
+    "worker:build": "pnpm run build:ui && vite build",
+    "typecheck": "tsc --noEmit",
+    "pretest": "pnpm run build:ui",
+    "test": "vitest run --maxWorkers=1 --fileParallelism=false"
+  },
+  "dependencies": {
+    "@aiapp-run/auth-verify": "workspace:*",
+    "@better-auth/drizzle-adapter": "^1.7.18",
+    "@better-auth/oauth-provider": "1.7.18",
+    "better-auth": "^1.7.18",
+    "better-auth-cloudflare": "^0.3.1",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.13.16"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.65.0",
+    "@cloudflare/vitest-pool-workers": "^0.20.3",
+    "@cloudflare/workers-types": "^5.20260908.1",
+    "@types/node": "^25.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.5",
+    "vitest": "^4.1.11",
+    "wrangler": "^4.171.0"
+  }
+}

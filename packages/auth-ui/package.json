@@ -1,0 +1,25 @@
+{
+  "name": "@aiapp-run/auth-ui",
+  "version": "0.1.0",
+  "description": "White-label AI App authentication, registration, and OAuth2/PKCE consent SPA.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node --test ./test/*.test.ts"
+  },
+  "dependencies": {
+    "@aiapp-run/auth-verify": "workspace:*",
+    "better-auth": "^1.7.18",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.4",
+    "typescript": "^5.9.3",
+    "vite": "^6.2.0",
+    "vue-tsc": "^2.2.8"
+  }
+}

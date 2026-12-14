@@ -1,0 +1,69 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aiapp-auth",
+  "main": "src/worker.ts",
+  "assets": {
+    "directory": "../auth-ui/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "compatibility_date": "2026-07-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DATABASE",
+      "database_name": "aiapp-auth-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "../../drizzle"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+    }
+  ],
+  "vars": {
+    "PUBLIC_BASE_URL": "http://127.0.0.1:19740",
+    "AUTH_BRAND_NAME": "AI App Auth",
+    "AUTH_BRAND_SUBTITLE": "Open AI App Identity & OAuth2",
+    "AUTH_BRAND_ACCENT": "#2563eb",
+    "APP_SSO_ENABLED": "1",
+    "STORE_OAUTH_CLIENT_SOURCES": "",
+    "DSH_OAUTH_CLIENT_SOURCES": "",
+    "GITCELL_OAUTH_CLIENT_SOURCES": "",
+    "COMFYUI_OAUTH_CLIENT_SOURCES": ""
+  },
+  "env": {
+    "production": {
+      "name": "aiapp-auth-prod",
+      "workers_dev": false,
+      "assets": {
+        "directory": "../auth-ui/dist",
+        "binding": "ASSETS",
+        "run_worker_first": true
+      },
+      "d1_databases": [
+        {
+          "binding": "DATABASE",
+          "database_name": "aiapp-auth-db-prod",
+          "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+          "migrations_dir": "../../drizzle"
+        }
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "KV",
+          "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+        }
+      ],
+      "vars": {
+        "PUBLIC_BASE_URL": "https://auth.example.com",
+        "AUTH_BRAND_NAME": "AI App Auth",
+        "AUTH_BRAND_SUBTITLE": "Open AI App Identity & OAuth2",
+        "AUTH_BRAND_ACCENT": "#2563eb",
+        "APP_SSO_ENABLED": "1"
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "aiapp-auth",
+  "version": "0.1.0",
+  "description": "Brand-neutral AI App identity, OAuth2/PKCE SSO issuer, white-label login UI, session verifier, and @aiapp-run/dsh-auth plugin.",
+  "type": "module",
+  "private": true,
+  "packageManager": "pnpm@11.3.0",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "build:ui": "pnpm --filter @aiapp-run/auth-ui run build",
+    "build:dsh-auth": "pnpm --filter @aiapp-run/dsh-auth run build",
+    "worker:build": "pnpm --filter @aiapp-run/auth-worker run worker:build",
+    "build": "pnpm run build:ui && pnpm run build:dsh-auth && pnpm run worker:build",
+    "test:ui": "pnpm --filter @aiapp-run/auth-ui run test",
+    "test:dsh-auth": "pnpm --filter @aiapp-run/dsh-auth run test",
+    "test:worker": "pnpm --filter @aiapp-run/auth-worker exec vitest run --maxWorkers=1 --fileParallelism=false"
+  }
+}

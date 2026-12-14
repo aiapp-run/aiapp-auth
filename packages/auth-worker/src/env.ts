@@ -1,0 +1,39 @@
+import type { D1Database, Fetcher, KVNamespace, RateLimit } from '@cloudflare/workers-types';
+
+export interface DomonAuthBindings {
+  DATABASE: D1Database;
+  KV?: KVNamespace;
+  ASSETS?: Fetcher;
+  BETTER_AUTH_SECRET: string;
+  PUBLIC_BASE_URL: string;
+  APP_SSO_ENABLED?: string;
+  STORE_OAUTH_CLIENT_SOURCES?: string;
+  STORE_OAUTH_CALLBACKS?: string;
+  DSH_OAUTH_CLIENT_SOURCES?: string;
+  DSH_OAUTH_CALLBACKS?: string;
+  GITCELL_OAUTH_CLIENT_SOURCES?: string;
+  GITCELL_OAUTH_CALLBACKS?: string;
+  COMFYUI_OAUTH_CLIENT_SOURCES?: string;
+  COMFYUI_OAUTH_CALLBACKS?: string;
+  DSH_ENABLED?: string;
+  DSH_PLATFORM_SERVICE?: Fetcher;
+  AUTH_BRAND_NAME?: string;
+  AUTH_BRAND_SUBTITLE?: string;
+  AUTH_BRAND_ACCENT?: string;
+  AUTH_COOKIE_DOMAIN?: string;
+  DOMON_COOKIE_DOMAIN?: string;
+  WRITE_RATE_LIMITER?: RateLimit;
+  POLL_RATE_LIMITER?: RateLimit;
+}
+
+export interface AppVariables {
+  requestId: string;
+  userId?: string;
+  sessionId?: string;
+  sessionExpiresAt?: number;
+}
+
+export interface AppEnv {
+  Bindings: DomonAuthBindings;
+  Variables: AppVariables;
+}
