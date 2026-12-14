@@ -62,7 +62,15 @@
         "AUTH_BRAND_NAME": "AI App Auth",
         "AUTH_BRAND_SUBTITLE": "Open AI App Identity & OAuth2",
         "AUTH_BRAND_ACCENT": "#2563eb",
-        "APP_SSO_ENABLED": "1"
+        "APP_SSO_ENABLED": "1",
+        "STORE_OAUTH_CLIENT_SOURCES": "app-store",
+        "STORE_OAUTH_CALLBACKS": "https://store.example.com/auth/callback",
+        "DSH_OAUTH_CLIENT_SOURCES": "app-dsh",
+        "DSH_OAUTH_CALLBACKS": "https://app.example.com/auth/callback,https://dsh.example.com/auth/callback",
+        "GITCELL_OAUTH_CLIENT_SOURCES": "app-git",
+        "GITCELL_OAUTH_CALLBACKS": "https://git.example.com/user/oauth2/app-git/callback",
+        "COMFYUI_OAUTH_CLIENT_SOURCES": "app-comfyui",
+        "COMFYUI_OAUTH_CALLBACKS": "https://comfyui.example.com/auth/callback"
       }
     }
   }
