@@ -94,8 +94,12 @@ appIdentityRouter.post('/api/app-identity/context', appIdentityBodyLimit, async 
     const method = params.get('code_challenge_method') ?? '';
     const responseType = params.get('response_type') ?? '';
     const expRaw = params.get('exp');
-    const expiresAt =
+    const parsedExp =
       expRaw !== null ? (/^\d+$/.test(expRaw) ? Number(expRaw) : NaN) : Date.now() + 300_000;
+    const expiresAt =
+      expRaw !== null && Number.isSafeInteger(parsedExp) && parsedExp > 0 && parsedExp < 1_000_000_000_000
+        ? parsedExp * 1000
+        : parsedExp;
     if (expRaw !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())) {
       return c.json({ error: 'INVALID_OR_EXPIRED_LOGIN' }, 400);
     }
