@@ -21,7 +21,6 @@ export interface DomonAuthBindings {
   AUTH_BRAND_SUBTITLE?: string;
   AUTH_BRAND_ACCENT?: string;
   AUTH_COOKIE_DOMAIN?: string;
-  DOMON_COOKIE_DOMAIN?: string;
   WRITE_RATE_LIMITER?: RateLimit;
   POLL_RATE_LIMITER?: RateLimit;
 }

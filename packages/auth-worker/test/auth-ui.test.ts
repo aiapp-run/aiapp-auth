@@ -36,7 +36,7 @@ describe('domon-auth-worker built auth-ui serving', () => {
 
       const html = await res.text();
       expect(html).toContain('<div id="app"></div>');
-      expect(html).toContain('DomonAI');
+      expect(html).toContain('AI App Auth');
 
       const match = html.match(/src="(\/auth\/assets\/[^"]+\.js)"/);
       expect(match?.[1], `route ${route} should reference built /auth/assets/*.js`).toBeTruthy();

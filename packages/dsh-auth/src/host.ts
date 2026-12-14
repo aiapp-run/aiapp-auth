@@ -371,7 +371,7 @@ export function apply(ctx: AiappAuthHostContext, config: AiappAuthPluginConfig =
   const authOrigin =
     typeof config.authOrigin === 'string' && config.authOrigin.length > 0
       ? normalizeHttpOrigin(config.authOrigin)
-      : 'https://domon.ai';
+      : 'https://auth.aiapp.run';
   const clientId =
     typeof config.clientId === 'string' && config.clientId.length > 0
       ? config.clientId

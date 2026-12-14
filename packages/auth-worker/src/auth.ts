@@ -82,7 +82,7 @@ export function createAuth(
     },
   );
 
-  const cookieDomain = resolveDomonCookieDomain(env?.AUTH_COOKIE_DOMAIN || env?.DOMON_COOKIE_DOMAIN);
+  const cookieDomain = resolveDomonCookieDomain(env?.AUTH_COOKIE_DOMAIN);
 
   return betterAuth({
     baseURL,

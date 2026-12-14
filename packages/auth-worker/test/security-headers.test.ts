@@ -40,7 +40,7 @@ describe('domon-auth-worker security headers and HEAD /health', () => {
 
     const html = await htmlRes.text();
     expect(html).toContain('<div id="app"></div>');
-    expect(html).toContain('DomonAI');
+    expect(html).toContain('AI App Auth');
     const match = html.match(/src="(\/auth\/assets\/[^"]+\.js)"/);
     expect(match?.[1]).toBeTruthy();
 

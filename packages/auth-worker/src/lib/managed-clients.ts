@@ -47,7 +47,7 @@ const FAMILY_SPECS: Readonly<Record<ManagedAppFamily, FamilySpec>> = {
     prefix: 'dsh_',
     displayName: 'dsh.aiapp.run',
     defaultOrigin: 'https://dsh.aiapp.run',
-    defaultCallbacks: ['https://dsh.aiapp.run/auth/callback', 'https://domon.aiapp.run/auth/callback'],
+    defaultCallbacks: ['https://dsh.aiapp.run/auth/callback'],
     sourcesEnvKey: 'DSH_OAUTH_CLIENT_SOURCES',
     callbacksEnvKey: 'DSH_OAUTH_CALLBACKS',
   },

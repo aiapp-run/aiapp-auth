@@ -104,7 +104,6 @@
         "PUBLIC_BASE_URL": "https://auth.domon.ai",
         "AUTH_BRAND_NAME": "Domon AI",
         "AUTH_COOKIE_DOMAIN": "domon.ai",
-        "DOMON_COOKIE_DOMAIN": "domon.ai",
         "APP_SSO_ENABLED": "1",
         "STORE_OAUTH_CLIENT_SOURCES": "domon-store",
         "STORE_OAUTH_CALLBACKS": "https://store.aiapp.run/auth/callback",

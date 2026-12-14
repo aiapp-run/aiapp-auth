@@ -355,7 +355,7 @@ function resolveEffectiveAuthMode(configuredMode, authOrigin, currentOrigin) {
   return runtimeOrigin !== void 0 && runtimeOrigin === authOrigin ? "sso" : "oauth-pkce";
 }
 function apply(ctx, config = {}) {
-  const authOrigin = typeof config.authOrigin === "string" && config.authOrigin.length > 0 ? normalizeHttpOrigin(config.authOrigin) : "https://domon.ai";
+  const authOrigin = typeof config.authOrigin === "string" && config.authOrigin.length > 0 ? normalizeHttpOrigin(config.authOrigin) : "https://auth.aiapp.run";
   const clientId = typeof config.clientId === "string" && config.clientId.length > 0 ? config.clientId : "dsh-auth";
   const redirectUri = typeof config.redirectUri === "string" && config.redirectUri.length > 0 ? config.redirectUri : "http://127.0.0.1:4321/callback";
   const mode = resolveEffectiveAuthMode(config.mode, authOrigin);
