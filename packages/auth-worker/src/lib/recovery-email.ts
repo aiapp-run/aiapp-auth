@@ -97,8 +97,24 @@ export async function sendAuthRecoveryEmail(
       signal: AbortSignal.timeout(10_000),
     });
     void res.body?.cancel().catch(() => {});
+    if (!res.ok) {
+      console.error(
+        JSON.stringify({
+          event: 'recovery_email_delivery_failed',
+          kind: msg.kind,
+          status: res.status,
+        }),
+      );
+    }
     return { sent: res.ok, adapter: 'resend' };
   } catch {
+    console.error(
+      JSON.stringify({
+        event: 'recovery_email_delivery_failed',
+        kind: msg.kind,
+        status: 0,
+      }),
+    );
     return { sent: false, adapter: 'resend' };
   }
 }
