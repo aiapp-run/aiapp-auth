@@ -12,6 +12,7 @@ const UI_ROUTES = [
   '/auth/app-login',
   '/auth/app-consent',
   '/auth/apps',
+  '/auth/recovery',
 ] as const;
 
 describe('domon-auth-worker built auth-ui serving', () => {
@@ -81,6 +82,27 @@ describe('domon-auth-worker built auth-ui serving', () => {
     });
     expect(parseAiPolicy({ byokInferenceEnabled: 'yes' })).toBeNull();
     expect(parseAiPolicy(null)).toBeNull();
+  });
+
+  it('redirects /account/recovery and /auth/account/recovery safely to /auth/recovery', async () => {
+    const res = await SELF.fetch(
+      'https://domon.test/account/recovery?mode=reset&token=tok_1&evil=1',
+      { redirect: 'manual' },
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/auth/recovery?mode=reset&token=tok_1');
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+
+    const unsafeRes = await SELF.fetch(
+      'https://domon.test/auth/account/recovery?mode=evil&token=bad/token&error=expired',
+      { redirect: 'manual' },
+    );
+    expect(unsafeRes.status).toBe(302);
+    expect(unsafeRes.headers.get('location')).toBe('/auth/recovery?error=expired');
+
+    const postRes = await SELF.fetch('https://domon.test/account/recovery', { method: 'POST' });
+    expect(postRes.status).toBe(405);
   });
 
   it('rejects unknown UI subpaths and non-GET/HEAD methods', async () => {

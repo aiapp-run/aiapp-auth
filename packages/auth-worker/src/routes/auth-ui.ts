@@ -64,7 +64,32 @@ const AUTH_UI_SPA_PATHS = new Set([
   '/auth/app-login',
   '/auth/app-consent',
   '/auth/apps',
+  '/auth/recovery',
 ]);
+
+const SAFE_RECOVERY_PARAM_RE = /^[A-Za-z0-9._-]{1,256}$/;
+const VALID_RECOVERY_MODES: ReadonlySet<string> = new Set(['recover', 'reset', 'verified']);
+
+function handleAccountRecoveryRedirect(c: Context<AuthRouteEnv>): Response {
+  const url = new URL(c.req.url);
+  const preserved = new URLSearchParams();
+  const modeValues = url.searchParams.getAll('mode');
+  if (modeValues.length === 1 && VALID_RECOVERY_MODES.has(modeValues[0]!)) {
+    preserved.set('mode', modeValues[0]!);
+  }
+  const tokenValues = url.searchParams.getAll('token');
+  if (tokenValues.length === 1 && SAFE_RECOVERY_PARAM_RE.test(tokenValues[0]!)) {
+    preserved.set('token', tokenValues[0]!);
+  }
+  const errorValues = url.searchParams.getAll('error');
+  if (errorValues.length === 1 && SAFE_RECOVERY_PARAM_RE.test(errorValues[0]!)) {
+    preserved.set('error', errorValues[0]!);
+  }
+  const query = preserved.toString();
+  c.header('Cache-Control', 'private, no-store');
+  c.header('Referrer-Policy', 'no-referrer');
+  return c.redirect(query.length > 0 ? `/auth/recovery?${query}` : '/auth/recovery', 302);
+}
 
 const AUTH_UI_CSP = [
   "default-src 'self'",
@@ -107,6 +132,10 @@ function handleAccountPanel(c: Context<AuthRouteEnv>): Response {
   return redirectToPanel(c, panel);
 }
 
+authUiRouter.get('/account/recovery', handleAccountRecoveryRedirect);
+authUiRouter.all('/account/recovery', () => methodNotAllowedResponse(['GET', 'HEAD']));
+authUiRouter.get('/auth/account/recovery', handleAccountRecoveryRedirect);
+authUiRouter.all('/auth/account/recovery', () => methodNotAllowedResponse(['GET', 'HEAD']));
 authUiRouter.get('/account', handleAccountRoot);
 authUiRouter.get('/account/:panel', handleAccountPanel);
 authUiRouter.get('/auth/account', handleAccountRoot);

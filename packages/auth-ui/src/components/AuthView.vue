@@ -142,6 +142,9 @@ async function submit() {
         <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">
           {{ tab === 'register' ? 'Create account' : 'Sign in' }}
         </button>
+        <div v-if="tab === 'login'" class="domon-auth-actions">
+          <router-link to="/recovery">Forgot password?</router-link>
+        </div>
       </form>
     </section>
   </main>
