@@ -101,6 +101,21 @@ describe('domon-auth-worker built auth-ui serving', () => {
     expect(unsafeRes.status).toBe(302);
     expect(unsafeRes.headers.get('location')).toBe('/auth/recovery?error=expired');
 
+    const trailingGet = await SELF.fetch(
+      'https://domon.test/account/recovery/?mode=reset&token=tok_2',
+      { redirect: 'manual' },
+    );
+    expect(trailingGet.status).toBe(302);
+    expect(trailingGet.headers.get('location')).toBe('/auth/recovery?mode=reset&token=tok_2');
+
+    const headRes = await SELF.fetch(
+      'https://domon.test/account/recovery?mode=reset&token=tok_2',
+      { method: 'HEAD', redirect: 'manual' },
+    );
+    expect(headRes.status).toBe(302);
+    expect(headRes.headers.get('location')).toBe('/auth/recovery?mode=reset&token=tok_2');
+    expect(await headRes.text()).toBe('');
+
     const postRes = await SELF.fetch('https://domon.test/account/recovery', { method: 'POST' });
     expect(postRes.status).toBe(405);
   });

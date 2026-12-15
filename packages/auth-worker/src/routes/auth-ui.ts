@@ -134,8 +134,12 @@ function handleAccountPanel(c: Context<AuthRouteEnv>): Response {
 
 authUiRouter.get('/account/recovery', handleAccountRecoveryRedirect);
 authUiRouter.all('/account/recovery', () => methodNotAllowedResponse(['GET', 'HEAD']));
+authUiRouter.get('/account/recovery/', handleAccountRecoveryRedirect);
+authUiRouter.all('/account/recovery/', () => methodNotAllowedResponse(['GET', 'HEAD']));
 authUiRouter.get('/auth/account/recovery', handleAccountRecoveryRedirect);
 authUiRouter.all('/auth/account/recovery', () => methodNotAllowedResponse(['GET', 'HEAD']));
+authUiRouter.get('/auth/account/recovery/', handleAccountRecoveryRedirect);
+authUiRouter.all('/auth/account/recovery/', () => methodNotAllowedResponse(['GET', 'HEAD']));
 authUiRouter.get('/account', handleAccountRoot);
 authUiRouter.get('/account/:panel', handleAccountPanel);
 authUiRouter.get('/auth/account', handleAccountRoot);
