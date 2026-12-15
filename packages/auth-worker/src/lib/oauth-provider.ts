@@ -4,18 +4,83 @@ import { isAllowedHttpOriginOrCallbackUrl } from './request-guards';
 
 export const APP_IDENTITY_SCOPE = 'app:identity';
 
+function parsePlainJsonRecord(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
+    }
+    const proto: unknown = Object.getPrototypeOf(parsed);
+    if (proto !== Object.prototype && proto !== null) {
+      return null;
+    }
+    const out: Record<string, unknown> = {};
+    for (const key of Object.getOwnPropertyNames(parsed)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      out[key] = Reflect.get(parsed, key);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 export async function appOAuthAuthResponse(
   request: Request,
   handle: () => Promise<Response>,
+  db?: D1Database,
 ): Promise<Response> {
   const response = await handle();
-  if (!/^\/api\/auth\/(?:oauth2|admin\/oauth2)(?:\/|$)/.test(new URL(request.url).pathname)) {
+  const pathname = new URL(request.url).pathname;
+  if (!/^\/api\/auth\/(?:oauth2|admin\/oauth2)(?:\/|$)/.test(pathname)) {
     return response;
   }
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', 'no-store');
   headers.set('Pragma', 'no-cache');
   headers.set('Referrer-Policy', 'no-referrer');
+
+  if (pathname === '/api/auth/oauth2/introspect' && response.status === 200 && db !== undefined) {
+    const bodyText = await response.text();
+    const record = parsePlainJsonRecord(bodyText);
+    const sub = record !== null ? Reflect.get(record, 'sub') : undefined;
+    if (record !== null && Reflect.get(record, 'active') === true && typeof sub === 'string' && sub.length > 0) {
+      try {
+        const userRow = await db
+          .prepare('SELECT name, email FROM users WHERE id = ? AND coalesce(is_anonymous, 0) = 0 LIMIT 1')
+          .bind(sub)
+          .first<{ name: string | null; email: string | null }>();
+        if (userRow !== null) {
+          const existingName = Reflect.get(record, 'name');
+          const trimmedName = typeof userRow.name === 'string' ? userRow.name.trim() : '';
+          if (trimmedName.length > 0 && (typeof existingName !== 'string' || existingName.trim().length === 0)) {
+            record['name'] = trimmedName;
+          }
+          const existingEmail = Reflect.get(record, 'email');
+          const trimmedEmail = typeof userRow.email === 'string' ? userRow.email.trim() : '';
+          if (trimmedEmail.length > 0 && (typeof existingEmail !== 'string' || existingEmail.trim().length === 0)) {
+            record['email'] = trimmedEmail;
+          }
+        }
+      } catch {
+        // Degrade gracefully without breaking active introspection.
+      }
+      headers.delete('content-length');
+      headers.set('Content-Type', 'application/json; charset=utf-8');
+      return new Response(JSON.stringify(record), {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
+    headers.delete('content-length');
+    return new Response(bodyText, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

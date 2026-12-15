@@ -326,7 +326,7 @@ export function createDomonAuthApp() {
         return jsonNoStoreResponse({ error: 'UNSUPPORTED_MEDIA_TYPE' }, 415);
       }
     }
-    return appOAuthAuthResponse(c.req.raw, () => c.get('auth').handler(c.req.raw));
+    return appOAuthAuthResponse(c.req.raw, () => c.get('auth').handler(c.req.raw), c.env.DATABASE);
   });
 
   return app;

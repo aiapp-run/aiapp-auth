@@ -858,7 +858,16 @@ describe('domon-auth-worker real Worker auth, OAuth2/PKCE, and ZA01 verifySessio
     });
     expect(introspectLive.status).toBe(200);
     expect(introspectLive.headers.get('cache-control')).toBe('no-store');
-    expect((await introspectLive.json() as { active?: boolean }).active).toBe(true);
+    const introspectPayload = (await introspectLive.json()) as {
+      active?: boolean;
+      name?: string;
+      email?: string;
+    };
+    expect(introspectPayload.active).toBe(true);
+    expect(typeof introspectPayload.name).toBe('string');
+    expect((introspectPayload.name ?? '').length).toBeGreaterThan(0);
+    expect(typeof introspectPayload.email).toBe('string');
+    expect(introspectPayload.email).toContain('@');
 
     const userinfoInsufficientScope = await SELF.fetch('https://domon.test/api/auth/oauth2/userinfo', {
       headers: { Authorization: `Bearer ${accessToken}` },
