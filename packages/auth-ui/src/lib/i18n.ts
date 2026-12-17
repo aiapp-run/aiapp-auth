@@ -293,6 +293,9 @@ const _parityCheck: Record<AuthMessageKey, string> = AUTH_MESSAGES['zh-CN'];
 void _parityCheck;
 
 export const authLocale = ref<AuthLocale>(resolveInitialAuthLocale());
+if (typeof document !== 'undefined') {
+  document.documentElement.lang = authLocale.value;
+}
 
 export function setAuthLocale(next: AuthLocale): void {
   authLocale.value = next;

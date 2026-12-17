@@ -4,36 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI App Auth · Account</title>
-    <script>
-      (function () {
-        var locale = 'en';
-        try {
-          var q = new URLSearchParams(window.location.search).get('lang') || new URLSearchParams(window.location.search).get('locale');
-          var cand = q;
-          if (!cand && document.cookie) {
-            var m = document.cookie.match(/(?:^|;\s*)aiapp_locale=([^;]+)/);
-            if (m) cand = decodeURIComponent(m[1]);
-          }
-          if (!cand) {
-            var keys = ['aiapp_locale', 'domon:locale', 'dsh-shell-locale', 'domon-store-locale'];
-            for (var i = 0; i < keys.length; i += 1) {
-              var v = localStorage.getItem(keys[i]);
-              if (v) { cand = v; break; }
-            }
-          }
-          if (!cand && navigator.languages && navigator.languages.length) cand = navigator.languages[0];
-          if (!cand && navigator.language) cand = navigator.language;
-          if (cand) {
-            var primary = String(cand).trim().toLowerCase().split(/[-_]/)[0];
-            locale = primary === 'zh' ? 'zh-CN' : 'en';
-          }
-        } catch (e) {
-          locale = 'en';
-        }
-        document.documentElement.lang = locale;
-        window.__INITIAL_LOCALE__ = locale;
-      })();
-    </script>
     <style>
       :root, :root[data-theme="light"] {
         color-scheme: light;
