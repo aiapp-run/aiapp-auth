@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { DEFAULT_AUTH_BRAND, fetchAuthBrand, type AuthBrandConfig } from '../lib/brand';
+import { authLocale, t } from '../lib/i18n';
 import {
   parseRecoveryArrival,
   requestPasswordReset,
@@ -22,6 +23,14 @@ const errorMessage = ref('');
 const requestSent = ref(false);
 const resetDone = ref(false);
 
+watch(
+  [brand, authLocale],
+  ([loaded]) => {
+    document.title = `${loaded.name} · ${t('app.titleRecoverySuffix')}`;
+  },
+  { immediate: true },
+);
+
 let unmounted = false;
 onUnmounted(() => {
   unmounted = true;
@@ -31,7 +40,6 @@ onMounted(() => {
   void fetchAuthBrand().then((loaded) => {
     if (unmounted) return;
     brand.value = loaded;
-    document.title = `${loaded.name} · Account Recovery`;
     document.documentElement.style.setProperty('--color-primary', loaded.accentColor);
   });
 
@@ -72,11 +80,11 @@ async function handleSubmitReset() {
   if (busy.value) return;
   errorMessage.value = '';
   if (newPassword.value.length < 8) {
-    errorMessage.value = 'Password must be at least 8 characters.';
+    errorMessage.value = t('recovery.passwordTooShort');
     return;
   }
   if (newPassword.value !== confirmPassword.value) {
-    errorMessage.value = 'Passwords do not match.';
+    errorMessage.value = t('recovery.passwordMismatch');
     return;
   }
   const token = resetToken.value;
@@ -116,10 +124,10 @@ function switchToRequestMode() {
         <h1 id="domon-recovery-title">
           {{
             mode === 'reset'
-              ? 'Reset password'
+              ? t('recovery.titleReset')
               : mode === 'verified'
-                ? 'Email verification'
-                : 'Account recovery'
+                ? t('recovery.titleVerified')
+                : t('recovery.titleRecover')
           }}
         </h1>
         <span style="font-size: 0.85rem; color: var(--color-muted)">{{ brand.name }}</span>
@@ -127,34 +135,34 @@ function switchToRequestMode() {
 
       <template v-if="mode === 'verified'">
         <p v-if="invalidVerification" class="domon-auth-error" role="alert">
-          This verification link is invalid or has expired.
+          {{ t('recovery.invalidVerification') }}
         </p>
-        <p v-else role="status">Your email address has been verified.</p>
+        <p v-else role="status">{{ t('recovery.emailVerified') }}</p>
         <div class="domon-auth-actions">
-          <router-link to="/login">Continue to sign in</router-link>
+          <router-link to="/login">{{ t('recovery.continueSignIn') }}</router-link>
         </div>
       </template>
 
       <template v-else-if="mode === 'reset'">
         <template v-if="resetDone">
-          <p role="status">Your password has been updated. Please sign in with your new password.</p>
+          <p role="status">{{ t('recovery.passwordUpdated') }}</p>
           <div class="domon-auth-actions">
-            <router-link to="/login">Sign in</router-link>
+            <router-link to="/login">{{ t('recovery.signIn') }}</router-link>
           </div>
         </template>
         <template v-else-if="invalidToken || !resetToken">
           <p class="domon-auth-error" role="alert">
-            This password reset link is invalid or has expired.
+            {{ t('recovery.invalidResetLink') }}
           </p>
           <div class="domon-auth-actions">
-            <button type="button" @click="switchToRequestMode">Request a new link</button>
-            <router-link to="/login">Back to sign in</router-link>
+            <button type="button" @click="switchToRequestMode">{{ t('recovery.requestNewLink') }}</button>
+            <router-link to="/login">{{ t('recovery.backToSignIn') }}</router-link>
           </div>
         </template>
         <form v-else class="domon-auth-form" @submit.prevent="handleSubmitReset">
           <p v-if="errorMessage" class="domon-auth-error" role="alert">{{ errorMessage }}</p>
           <label class="domon-auth-field">
-            <span>New password</span>
+            <span>{{ t('recovery.newPassword') }}</span>
             <input
               v-model="newPassword"
               type="password"
@@ -164,7 +172,7 @@ function switchToRequestMode() {
             />
           </label>
           <label class="domon-auth-field">
-            <span>Confirm password</span>
+            <span>{{ t('recovery.confirmPassword') }}</span>
             <input
               v-model="confirmPassword"
               type="password"
@@ -174,7 +182,7 @@ function switchToRequestMode() {
             />
           </label>
           <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">
-            {{ busy ? 'Updating…' : 'Update password' }}
+            {{ busy ? t('recovery.updating') : t('recovery.updatePassword') }}
           </button>
         </form>
       </template>
@@ -182,16 +190,16 @@ function switchToRequestMode() {
       <template v-else>
         <template v-if="requestSent">
           <p role="status">
-            If an eligible account exists for this email, a password reset link has been sent.
+            {{ t('recovery.resetSent') }}
           </p>
           <div class="domon-auth-actions">
-            <router-link to="/login">Back to sign in</router-link>
+            <router-link to="/login">{{ t('recovery.backToSignIn') }}</router-link>
           </div>
         </template>
         <form v-else class="domon-auth-form" @submit.prevent="handleRequestReset">
           <p v-if="errorMessage" class="domon-auth-error" role="alert">{{ errorMessage }}</p>
           <label class="domon-auth-field">
-            <span>Account email</span>
+            <span>{{ t('recovery.accountEmail') }}</span>
             <input
               v-model="email"
               type="email"
@@ -200,10 +208,10 @@ function switchToRequestMode() {
             />
           </label>
           <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">
-            {{ busy ? 'Sending…' : 'Send reset link' }}
+            {{ busy ? t('recovery.sending') : t('recovery.sendResetLink') }}
           </button>
           <div class="domon-auth-actions">
-            <router-link to="/login">Back to sign in</router-link>
+            <router-link to="/login">{{ t('recovery.backToSignIn') }}</router-link>
           </div>
         </form>
       </template>

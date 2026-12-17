@@ -11,7 +11,7 @@ import { createAuthSecondaryStorage } from './lib/auth-secondary-storage';
 import { dshSessionRevocationEnabled, revokeDshSession } from './lib/dsh-session';
 import { appOAuthEnabled, appOAuthProvider } from './lib/oauth-provider';
 import { assertManagedAppOAuthRequest, synthesizeFirstPartyOAuthConsent } from './lib/managed-clients';
-import { sendAuthRecoveryEmail } from './lib/recovery-email';
+import { resolveRecoveryEmailLocale, sendAuthRecoveryEmail } from './lib/recovery-email';
 import { isCrossSiteFetch, isLoopbackHostname } from './lib/request-guards';
 
 const PUBLIC_SUFFIX_DISALLOWED = new Set(['localhost', 'com', 'net', 'org', 'io', 'run', 'local']);
@@ -67,26 +67,28 @@ export function createAuth(
         requireEmailVerification: false,
         resetPasswordTokenExpiresIn: 30 * 60,
         revokeSessionsOnPasswordReset: true,
-        async sendResetPassword({ user, url, token }) {
+        async sendResetPassword({ user, url, token }, request) {
           await sendAuthRecoveryEmail(env, {
             kind: 'password_reset',
             to: user.email,
             url,
             token,
             brandName: env?.AUTH_BRAND_NAME?.trim() || 'AI App Auth',
+            locale: resolveRecoveryEmailLocale(request),
           });
         },
       },
       emailVerification: {
         sendOnSignUp: false,
         autoSignInAfterVerification: false,
-        async sendVerificationEmail({ user, url, token }) {
+        async sendVerificationEmail({ user, url, token }, request) {
           await sendAuthRecoveryEmail(env, {
             kind: 'email_verification',
             to: user.email,
             url,
             token,
             brandName: env?.AUTH_BRAND_NAME?.trim() || 'AI App Auth',
+            locale: resolveRecoveryEmailLocale(request),
           });
         },
       },

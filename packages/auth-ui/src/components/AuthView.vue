@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { getSession, signIn, signUp } from '../lib/auth-client';
 import { DEFAULT_AUTH_BRAND, fetchAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { sanitizeUiErrorMessage } from '../lib/bounded-json';
+import { authLocale, t } from '../lib/i18n';
 import { entryRedirectTarget, navigateToTarget, redirectFromLocation } from '../lib/redirect';
 
 const route = useRoute();
@@ -25,6 +26,14 @@ watch(
   { immediate: true },
 );
 
+watch(
+  [brand, authLocale],
+  ([loaded]) => {
+    document.title = `${loaded.name} · ${t('app.titleAccountSuffix')}`;
+  },
+  { immediate: true },
+);
+
 let sessionCheckCancelled = false;
 onUnmounted(() => {
   sessionCheckCancelled = true;
@@ -34,7 +43,6 @@ onMounted(async () => {
   void fetchAuthBrand().then((loaded) => {
     if (sessionCheckCancelled) return;
     brand.value = loaded;
-    document.title = `${loaded.name} · Account`;
     document.documentElement.style.setProperty('--color-primary', loaded.accentColor);
   });
   const target = entryRedirectTarget(redirectFromLocation());
@@ -64,7 +72,7 @@ async function submit() {
         name: name.value.trim() || email.value.trim().split('@')[0] || 'User',
       });
       if (res.error) {
-        errorMessage.value = sanitizeUiErrorMessage(res.error, 'Registration failed');
+        errorMessage.value = sanitizeUiErrorMessage(res.error, t('auth.registerFailed'));
         return;
       }
     } else {
@@ -73,13 +81,13 @@ async function submit() {
         password: password.value,
       });
       if (res.error) {
-        errorMessage.value = sanitizeUiErrorMessage(res.error, 'Sign in failed');
+        errorMessage.value = sanitizeUiErrorMessage(res.error, t('auth.signInFailed'));
         return;
       }
     }
     navigateToTarget(target);
   } catch {
-    errorMessage.value = 'Authentication request failed';
+    errorMessage.value = t('auth.requestFailed');
   } finally {
     busy.value = false;
   }
@@ -98,7 +106,7 @@ async function submit() {
             :aria-selected="tab === 'login'"
             @click="tab = 'login'"
           >
-            Sign in
+            {{ t('auth.signInTab') }}
           </button>
           <button
             type="button"
@@ -106,20 +114,20 @@ async function submit() {
             :aria-selected="tab === 'register'"
             @click="tab = 'register'"
           >
-            Register
+            {{ t('auth.registerTab') }}
           </button>
         </div>
       </header>
 
-      <p v-if="checkingSession" role="status">Checking session…</p>
+      <p v-if="checkingSession" role="status">{{ t('auth.checkingSession') }}</p>
       <form v-else class="domon-auth-form" @submit.prevent="submit">
         <p v-if="errorMessage" class="domon-auth-error" role="alert">{{ errorMessage }}</p>
         <label v-if="tab === 'register'" class="domon-auth-field">
-          <span>Display name</span>
+          <span>{{ t('auth.displayName') }}</span>
           <input v-model="name" type="text" autocomplete="name" maxlength="80" />
         </label>
         <label class="domon-auth-field">
-          <span>Email</span>
+          <span>{{ t('auth.email') }}</span>
           <input
             v-model="email"
             type="email"
@@ -129,7 +137,7 @@ async function submit() {
           />
         </label>
         <label class="domon-auth-field">
-          <span>Password</span>
+          <span>{{ t('auth.password') }}</span>
           <input
             v-model="password"
             type="password"
@@ -140,10 +148,10 @@ async function submit() {
           />
         </label>
         <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">
-          {{ tab === 'register' ? 'Create account' : 'Sign in' }}
+          {{ tab === 'register' ? t('auth.createAccount') : t('auth.signInButton') }}
         </button>
         <div v-if="tab === 'login'" class="domon-auth-actions">
-          <router-link to="/recovery">Forgot password?</router-link>
+          <router-link to="/recovery">{{ t('auth.forgotPassword') }}</router-link>
         </div>
       </form>
     </section>

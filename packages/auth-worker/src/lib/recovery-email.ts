@@ -6,6 +6,28 @@ export interface RecoveryEmailMessage {
   readonly url: string;
   readonly token: string;
   readonly brandName: string;
+  readonly locale?: 'zh-CN' | 'en';
+}
+
+export function resolveRecoveryEmailLocale(request: Request | undefined): 'zh-CN' | 'en' {
+  if (!request) return 'en';
+  const cookieHeader = request.headers.get('cookie') ?? '';
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    if (part.slice(0, eqIdx).trim() === 'aiapp_locale') {
+      const val = part.slice(eqIdx + 1).trim().toLowerCase();
+      if (val.startsWith('zh')) return 'zh-CN';
+      if (val.startsWith('en')) return 'en';
+    }
+  }
+  const acceptLang = request.headers.get('accept-language') ?? '';
+  for (const entry of acceptLang.split(',')) {
+    const tag = (entry.split(';')[0] ?? '').trim().toLowerCase();
+    if (tag === 'zh' || tag.startsWith('zh-')) return 'zh-CN';
+    if (tag === 'en' || tag.startsWith('en-')) return 'en';
+  }
+  return 'en';
 }
 
 export interface RecoveryEmailSendResult {
@@ -71,12 +93,19 @@ export async function sendAuthRecoveryEmail(
   }
 
   const from = resolveEmailFrom(env?.AUTH_EMAIL_FROM);
-  const subject =
-    msg.kind === 'password_reset'
+  const isZh = msg.locale === 'zh-CN';
+  const subject = isZh
+    ? msg.kind === 'password_reset'
+      ? `${msg.brandName}：重置您的密码`
+      : `${msg.brandName}：验证您的邮箱`
+    : msg.kind === 'password_reset'
       ? `${msg.brandName}: Reset your password`
       : `${msg.brandName}: Verify your email`;
-  const text =
-    msg.kind === 'password_reset'
+  const text = isZh
+    ? msg.kind === 'password_reset'
+      ? `请打开下方链接重置您的 ${msg.brandName} 密码（30 分钟内有效）：\n\n${msg.url}\n`
+      : `请打开下方链接验证您的 ${msg.brandName} 邮箱地址：\n\n${msg.url}\n`
+    : msg.kind === 'password_reset'
       ? `Reset your ${msg.brandName} password by opening the link below (expires in 30 minutes):\n\n${msg.url}\n`
       : `Verify your ${msg.brandName} email address by opening the link below:\n\n${msg.url}\n`;
 

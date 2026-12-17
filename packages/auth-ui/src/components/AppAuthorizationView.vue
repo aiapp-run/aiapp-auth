@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession } from '../lib/auth-client';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand } from '../lib/brand';
+import { DEFAULT_AUTH_BRAND, fetchAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { fetchBoundedJson } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
+import { authLocale, t } from '../lib/i18n';
 import {
   appAuthorizationCallback,
   navigateAppAuthorization,
@@ -15,6 +16,7 @@ import { navigateToTarget } from '../lib/redirect';
 
 const route = useRoute();
 const consent = computed(() => route.path === '/app-consent');
+const brand = ref<AuthBrandConfig>(DEFAULT_AUTH_BRAND);
 const context = ref<AppLoginContext | null>(null);
 const loading = ref(true);
 const busy = ref(false);
@@ -27,16 +29,23 @@ const loginPath = computed(() =>
   context.value ? `/auth/?redirect=${encodeURIComponent(context.value.authorizePath)}` : '/auth/',
 );
 
+watch(
+  [brand, authLocale],
+  ([loaded]) => {
+    document.title = `${t('app.titleAuthorizePrefix')} · ${loaded.name}`;
+  },
+  { immediate: true },
+);
+
 let cancelled = false;
 onUnmounted(() => {
   cancelled = true;
 });
 
 onMounted(async () => {
-  document.title = `Authorize App · ${DEFAULT_AUTH_BRAND.name}`;
   void fetchAuthBrand().then((loaded) => {
     if (cancelled) return;
-    document.title = `Authorize App · ${loaded.name}`;
+    brand.value = loaded;
     document.documentElement.style.setProperty('--color-primary', loaded.accentColor);
   });
   try {
@@ -87,24 +96,24 @@ async function decide(accept: boolean) {
 <template>
   <main class="domon-auth-shell">
     <section class="domon-auth-card" aria-labelledby="app-auth-title">
-      <h1 id="app-auth-title">Authorize Application</h1>
-      <p v-if="loading" role="status">Loading authorization request…</p>
+      <h1 id="app-auth-title">{{ t('appAuth.title') }}</h1>
+      <p v-if="loading" role="status">{{ t('appAuth.loading') }}</p>
       <template v-else>
         <p v-if="error" class="domon-auth-error" role="alert">
-          {{ unconfirmed ? 'Unable to confirm authorization.' : 'Invalid or expired authorization request.' }}
+          {{ unconfirmed ? t('appAuth.unableConfirm') : t('appAuth.invalidRequest') }}
         </p>
         <template v-if="context">
           <p data-testid="app-domain">{{ context.appOrigin }}</p>
-          <p v-if="account">Signed in as {{ account }}</p>
-          <p>This application requests identity verification only (scope: app:identity).</p>
+          <p v-if="account">{{ t('appAuth.signedInAs', { account }) }}</p>
+          <p>{{ t('appAuth.scopeNotice') }}</p>
           <div v-if="consent && visitor && !unconfirmed" class="domon-auth-actions">
-            <button type="button" :disabled="busy" data-testid="deny" @click="decide(false)">Deny</button>
-            <button type="button" :disabled="busy" data-testid="approve" @click="decide(true)">Allow</button>
+            <button type="button" :disabled="busy" data-testid="deny" @click="decide(false)">{{ t('appAuth.deny') }}</button>
+            <button type="button" :disabled="busy" data-testid="approve" @click="decide(true)">{{ t('appAuth.allow') }}</button>
           </div>
-          <a v-else-if="!visitor" :href="loginPath" data-testid="app-sign-in">Sign in to continue</a>
+          <a v-else-if="!visitor" :href="loginPath" data-testid="app-sign-in">{{ t('appAuth.signInContinue') }}</a>
         </template>
       </template>
-      <a href="/auth/apps">Manage connected apps</a>
+      <a href="/auth/apps">{{ t('appAuth.manageConnected') }}</a>
     </section>
   </main>
 </template>

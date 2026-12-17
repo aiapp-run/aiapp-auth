@@ -13,6 +13,7 @@ import {
   sanitizeUiErrorMessage,
 } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
+import { t } from '../lib/i18n';
 
 interface AuthorizationItem {
   consentId: string;
@@ -103,7 +104,7 @@ async function loadAuthorizations() {
     const raw: unknown = await fetchBoundedJson('/api/app-identity/authorizations', 'Failed to load');
     items.value = parseAuthorizations(raw);
   } catch {
-    error.value = 'Unable to load connected apps';
+    error.value = t('connections.errLoadApps');
   } finally {
     loading.value = false;
   }
@@ -116,7 +117,7 @@ async function loadSessions() {
     const raw: unknown = await fetchBoundedJson('/api/auth/sessions', 'Failed to load sessions');
     activeSessions.value = parseSessions(raw);
   } catch {
-    sessionsError.value = 'Unable to load active sessions';
+    sessionsError.value = t('connections.errLoadSessions');
   } finally {
     sessionsLoading.value = false;
   }
@@ -151,7 +152,7 @@ async function revoke(clientId: string, consentId: string) {
     cancelResponseBody(res);
     items.value = items.value.filter((item) => item.consentId !== consentId);
   } catch {
-    error.value = 'Unable to revoke application';
+    error.value = t('connections.errRevokeApp');
   }
 }
 
@@ -164,7 +165,7 @@ async function revokeSession(sessionId: string) {
     const csrfToken = await fetchCsrfToken();
     const res = await fetchAuthUiResponse(
       `/api/auth/sessions/${encodeURIComponent(sessionId)}`,
-      'Unable to revoke session',
+      t('connections.errRevokeSession'),
       {
         method: 'DELETE',
         headers: {
@@ -173,10 +174,10 @@ async function revokeSession(sessionId: string) {
       },
     );
     cancelResponseBody(res);
-    revokeStatus.value = 'Session revoked.';
+    revokeStatus.value = t('connections.sessionRevoked');
     await loadSessions();
   } catch (err) {
-    revokeError.value = sanitizeUiErrorMessage(err, 'Unable to revoke session');
+    revokeError.value = sanitizeUiErrorMessage(err, t('connections.errRevokeSession'));
   } finally {
     revokingSessionId.value = null;
   }
@@ -191,7 +192,7 @@ async function signOutAllSessions() {
     const csrfToken = await fetchCsrfToken();
     const revokeRaw: unknown = await fetchBoundedJson(
       '/api/auth/sessions/revoke-all',
-      'Unable to sign out all sessions',
+      t('connections.errSignOutAll'),
       {
         method: 'POST',
         headers: {
@@ -205,10 +206,10 @@ async function signOutAllSessions() {
     activeSessions.value = [];
     revokeStatus.value =
       revoked === null
-        ? 'Signed out of all sessions.'
-        : `Signed out of ${revoked} session${revoked === 1 ? '' : 's'}.`;
+        ? t('connections.signedOutAllGeneric')
+        : t('connections.signedOutCount', { count: revoked });
   } catch (err) {
-    revokeError.value = sanitizeUiErrorMessage(err, 'Unable to sign out all sessions');
+    revokeError.value = sanitizeUiErrorMessage(err, t('connections.errSignOutAll'));
   } finally {
     revokingAll.value = false;
   }
@@ -220,24 +221,30 @@ onMounted(load);
 <template>
   <main class="domon-auth-shell" :data-active-panel="activePanel">
     <section class="domon-auth-card">
-      <h1>Connected Applications</h1>
+      <h1>{{ t('connections.title') }}</h1>
       <p v-if="aiPolicy" class="domon-ai-policy" data-testid="ai-policy-notice">
-        AI Policy: {{ aiPolicy.byokInferenceEnabled ? 'BYOK enabled' : 'BYOK disabled' }} · {{ aiPolicy.dataBoundary }} · {{ aiPolicy.modelOwnership }}
+        {{
+          t('connections.aiPolicy', {
+            byok: aiPolicy.byokInferenceEnabled ? t('connections.byokEnabled') : t('connections.byokDisabled'),
+            boundary: aiPolicy.dataBoundary,
+            ownership: aiPolicy.modelOwnership,
+          })
+        }}
       </p>
-      <p v-if="loading">Loading…</p>
+      <p v-if="loading">{{ t('connections.loading') }}</p>
       <p v-else-if="error" role="alert">{{ error }}</p>
-      <p v-else-if="items.length === 0">No connected applications.</p>
+      <p v-else-if="items.length === 0">{{ t('connections.emptyApps') }}</p>
       <ul v-else>
         <li v-for="item in items" :key="item.consentId">
           <span>{{ item.clientId }} ({{ item.scopes }})</span>
-          <button type="button" @click="revoke(item.clientId, item.consentId)">Revoke</button>
+          <button type="button" @click="revoke(item.clientId, item.consentId)">{{ t('connections.revoke') }}</button>
         </li>
       </ul>
       <section class="domon-auth-sessions">
-        <h2>Active Sessions</h2>
-        <p v-if="sessionsLoading">Loading sessions…</p>
+        <h2>{{ t('connections.activeSessions') }}</h2>
+        <p v-if="sessionsLoading">{{ t('connections.loadingSessions') }}</p>
         <p v-else-if="sessionsError" role="alert">{{ sessionsError }}</p>
-        <p v-else-if="activeSessions.length === 0">No active sessions.</p>
+        <p v-else-if="activeSessions.length === 0">{{ t('connections.emptySessions') }}</p>
         <ul v-else data-testid="active-sessions-list">
           <li
             v-for="session in activeSessions"
@@ -246,7 +253,7 @@ onMounted(load);
             :data-current-session="session.current ? 'true' : 'false'"
           >
             <span>
-              {{ session.current ? 'Current session' : 'Active' }} · Created {{ session.createdAt }}
+              {{ session.current ? t('connections.currentSession') : t('connections.activeSession') }} · {{ t('connections.createdAt', { date: session.createdAt }) }}
             </span>
             <button
               type="button"
@@ -254,7 +261,7 @@ onMounted(load);
               :data-testid="`revoke-session-${session.id}`"
               @click="revokeSession(session.id)"
             >
-              {{ revokingSessionId === session.id ? 'Revoking…' : 'Revoke' }}
+              {{ revokingSessionId === session.id ? t('connections.revoking') : t('connections.revoke') }}
             </button>
           </li>
         </ul>
@@ -266,7 +273,7 @@ onMounted(load);
           data-testid="sign-out-all-sessions"
           @click="signOutAllSessions"
         >
-          {{ revokingAll ? 'Signing out…' : 'Sign out all sessions' }}
+          {{ revokingAll ? t('connections.signingOut') : t('connections.signOutAll') }}
         </button>
         <p v-if="revokeStatus" role="status">{{ revokeStatus }}</p>
         <p v-else-if="revokeError" role="alert">{{ revokeError }}</p>
