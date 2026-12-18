@@ -43,6 +43,17 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
       EMBED_TICKET_REDEEM_SECRET: REDEEM_SECRET,
     };
 
+    // 0. Polluted query param -> 400
+    const pollutedRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket?__proto__=1', {
+        method: 'POST',
+        headers: { Origin: 'https://domon.test' },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(pollutedRes.status).toBe(400);
+
     // 1. Unauthenticated -> 401
     const unauthRes = await app.fetch(
       new Request('https://domon.test/api/auth/embed-ticket', {

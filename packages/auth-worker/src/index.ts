@@ -213,6 +213,8 @@ export function createDomonAuthApp() {
         pathname === '/api/auth/sessions' ||
         pathname.startsWith('/api/auth/sessions/') ||
         pathname === '/api/auth/token' ||
+        pathname === '/api/auth/embed-ticket' ||
+        pathname === '/api/auth/embed-ticket/redeem' ||
         pathname === '/api/usage/ai-policy') &&
       !validateQueryParams(requestUrl)
     ) {
