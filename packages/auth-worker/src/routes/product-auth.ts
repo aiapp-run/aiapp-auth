@@ -183,7 +183,30 @@ productAuthRouter.post(
 );
 
 const EMBED_TICKET_TTL_MS = 60_000;
+const EMBED_AUDIENCE_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const ensuredEmbedTicketDbs = new WeakSet<D1Database>();
+
+function parseOptionalEmbedAudience(raw: unknown): { ok: true; audience: string | null } | { ok: false } {
+  if (raw === undefined || raw === null) return { ok: true, audience: null };
+  if (typeof raw !== 'string') return { ok: false };
+  const trimmed = raw.trim();
+  if (!EMBED_AUDIENCE_RE.test(trimmed)) return { ok: false };
+  return { ok: true, audience: trimmed };
+}
+
+function embedAudienceMatches(
+  ticketAudience: string,
+  presentedAudience: string | null,
+  callerClientId: string | null,
+): boolean {
+  if (callerClientId !== null) {
+    return callerClientId === ticketAudience || callerClientId.startsWith(`${ticketAudience}_`);
+  }
+  if (presentedAudience !== null) {
+    return presentedAudience === ticketAudience || presentedAudience.startsWith(`${ticketAudience}_`);
+  }
+  return false;
+}
 
 async function ensureEmbedTicketsTable(db: D1Database): Promise<void> {
   if (ensuredEmbedTicketDbs.has(db)) return;
@@ -193,11 +216,16 @@ async function ensureEmbedTicketsTable(db: D1Database): Promise<void> {
         'ticket_hash TEXT PRIMARY KEY, ' +
         'user_id TEXT NOT NULL, ' +
         'scope TEXT NOT NULL, ' +
+        'audience TEXT, ' +
         'expires_at_ms INTEGER NOT NULL, ' +
         'consumed_at_ms INTEGER' +
         ')',
     )
     .run();
+  const cols = await db.prepare('PRAGMA table_info(embed_tickets)').all<{ name: string }>();
+  if (!cols.results.some((c) => c.name === 'audience')) {
+    await db.prepare('ALTER TABLE embed_tickets ADD COLUMN audience TEXT').run().catch(() => {});
+  }
   await db
     .prepare('CREATE INDEX IF NOT EXISTS idx_embed_tickets_exp ON embed_tickets(expires_at_ms)')
     .run();
@@ -280,12 +308,12 @@ function parseBasicAuthHeader(headerValue: string | undefined): { clientId: stri
 async function verifyEmbedRedeemCaller(
   c: Context<AuthRouteEnv>,
   body: Record<string, unknown>,
-): Promise<boolean> {
+): Promise<{ readonly ok: true; readonly callerClientId: string | null } | { readonly ok: false }> {
   const configuredSecret = c.env.EMBED_TICKET_REDEEM_SECRET?.trim() ?? '';
   const presentedSecret = c.req.header('x-aiapp-embed-redeem-secret')?.trim() ?? '';
   if (configuredSecret.length >= 16 && presentedSecret.length > 0) {
     if (await timingSafeStringEqual(configuredSecret, presentedSecret)) {
-      return true;
+      return { ok: true, callerClientId: null };
     }
   }
 
@@ -297,7 +325,7 @@ async function verifyEmbedRedeemCaller(
     basic?.clientSecret ??
     (typeof body['client_secret'] === 'string' ? body['client_secret'].trim() : '');
   if (rawClientId.length === 0 || rawClientSecret.length === 0) {
-    return false;
+    return { ok: false };
   }
 
   let clientRow = await getDb(c.env)
@@ -324,16 +352,18 @@ async function verifyEmbedRedeemCaller(
     }
   }
   if (!clientRow || clientRow.disabled || !clientRow.clientSecret) {
-    return false;
+    return { ok: false };
   }
   try {
     const decrypted = await symmetricDecrypt({
       key: c.env.BETTER_AUTH_SECRET,
       data: clientRow.clientSecret,
     });
-    return await timingSafeStringEqual(decrypted, rawClientSecret);
+    return (await timingSafeStringEqual(decrypted, rawClientSecret))
+      ? { ok: true, callerClientId: rawClientId }
+      : { ok: false };
   } catch {
-    return false;
+    return { ok: false };
   }
 }
 
@@ -365,6 +395,25 @@ productAuthRouter.post(
       return jsonNoStoreResponse({ ok: false, error: 'unauthorized' }, 401);
     }
 
+    let audience: string | null = null;
+    const rawType = c.req.header('content-type');
+    if (rawType !== undefined && isJsonContentType(rawType)) {
+      const parsedIssueBody = await readBoundedJsonResponse(c.req.raw, 4096, 16, true);
+      if (!parsedIssueBody.ok) {
+        return jsonNoStoreResponse({ ok: false, error: 'invalid_request' }, 400);
+      }
+      if (parsedIssueBody.value !== undefined) {
+        if (!isRecord(parsedIssueBody.value)) {
+          return jsonNoStoreResponse({ ok: false, error: 'invalid_request' }, 400);
+        }
+        const audParsed = parseOptionalEmbedAudience(parsedIssueBody.value['audience']);
+        if (!audParsed.ok) {
+          return jsonNoStoreResponse({ ok: false, error: 'invalid_audience' }, 400);
+        }
+        audience = audParsed.audience;
+      }
+    }
+
     await ensureEmbedTicketsTable(c.env.DATABASE);
     const ticketBytes = crypto.getRandomValues(new Uint8Array(32));
     const ticket = `etk_${bytesToBase64Url(ticketBytes)}`;
@@ -372,12 +421,15 @@ productAuthRouter.post(
     const nowMs = Date.now();
     await c.env.DATABASE.prepare('DELETE FROM embed_tickets WHERE expires_at_ms <= ?').bind(nowMs).run();
     await c.env.DATABASE.prepare(
-      'INSERT INTO embed_tickets (ticket_hash, user_id, scope, expires_at_ms, consumed_at_ms) VALUES (?, ?, ?, ?, NULL)',
+      'INSERT INTO embed_tickets (ticket_hash, user_id, scope, audience, expires_at_ms, consumed_at_ms) VALUES (?, ?, ?, ?, ?, NULL)',
     )
-      .bind(ticketHash, userId, 'app:identity', nowMs + EMBED_TICKET_TTL_MS)
+      .bind(ticketHash, userId, 'app:identity', audience, nowMs + EMBED_TICKET_TTL_MS)
       .run();
 
-    return jsonNoStoreResponse({ ok: true, ticket, expiresIn: 60 }, 200);
+    return jsonNoStoreResponse(
+      { ok: true, ticket, expiresIn: 60, ...(audience !== null ? { audience } : {}) },
+      200,
+    );
   },
 );
 
@@ -392,8 +444,13 @@ productAuthRouter.post('/api/auth/embed-ticket/redeem', authBodyLimit, async (c)
     return jsonNoStoreResponse({ ok: false, error: 'invalid_request' }, 400);
   }
   const body = parsedBody.value;
-  if (!(await verifyEmbedRedeemCaller(c, body))) {
+  const caller = await verifyEmbedRedeemCaller(c, body);
+  if (!caller.ok) {
     return jsonNoStoreResponse({ ok: false, error: 'unauthorized_redeemer' }, 401);
+  }
+  const audParsed = parseOptionalEmbedAudience(body['audience']);
+  if (!audParsed.ok) {
+    return jsonNoStoreResponse({ ok: false, error: 'invalid_audience' }, 400);
   }
 
   const ticket = typeof body['ticket'] === 'string' ? body['ticket'].trim() : '';
@@ -405,12 +462,18 @@ productAuthRouter.post('/api/auth/embed-ticket/redeem', authBodyLimit, async (c)
   const ticketHash = await sha256Hex(ticket);
   const nowMs = Date.now();
   const row = await c.env.DATABASE.prepare(
-    'SELECT user_id, scope FROM embed_tickets WHERE ticket_hash = ? AND consumed_at_ms IS NULL AND expires_at_ms > ?',
+    'SELECT user_id, scope, audience FROM embed_tickets WHERE ticket_hash = ? AND consumed_at_ms IS NULL AND expires_at_ms > ?',
   )
     .bind(ticketHash, nowMs)
-    .first<{ user_id: string; scope: string }>();
+    .first<{ user_id: string; scope: string; audience: string | null }>();
   if (!row) {
     return jsonNoStoreResponse({ ok: false, error: 'invalid_or_replayed_ticket' }, 401);
+  }
+  if (
+    row.audience !== null &&
+    !embedAudienceMatches(row.audience, audParsed.audience, caller.callerClientId)
+  ) {
+    return jsonNoStoreResponse({ ok: false, error: 'audience_mismatch' }, 403);
   }
 
   const consumeRes = await c.env.DATABASE.prepare(
@@ -428,6 +491,7 @@ productAuthRouter.post('/api/auth/embed-ticket/redeem', authBodyLimit, async (c)
       sub: row.user_id,
       userId: row.user_id,
       scope: row.scope,
+      ...(row.audience !== null ? { audience: row.audience } : {}),
     },
     200,
   );

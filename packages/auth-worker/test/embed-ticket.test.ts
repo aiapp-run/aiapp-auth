@@ -317,4 +317,80 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
     expect(okJson.ok).toBe(true);
     expect(okJson.scope).toBe('app:identity');
   });
+
+  it('enforces audience binding when issued with audience and rejects mismatched redeemers without consuming', async () => {
+    const email = `aud-${crypto.randomUUID().slice(0, 8)}@domon.test`;
+    const signUpRes = await SELF.fetch('https://domon.test/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://domon.test' },
+      body: JSON.stringify({ email, password: 'EmbedTicketPass123!', name: 'Audience User' }),
+    });
+    expect(signUpRes.status).toBe(200);
+    const cookie = extractCookieHeader(signUpRes.headers.getSetCookie());
+
+    const audEnv: DomonAuthBindings = {
+      ...workerEnv,
+      APP_SSO_ENABLED: '1',
+      EMBED_TICKET_REDEEM_SECRET: REDEEM_SECRET,
+      COMFYUI_OAUTH_CLIENT_SOURCES: 'domon-comfyui',
+      COMFYUI_OAUTH_CALLBACKS: 'https://comfyui.aiapp.run/auth/callback',
+      DSH_OAUTH_CLIENT_SOURCES: 'domon-dsh',
+      DSH_OAUTH_CALLBACKS: 'https://dsh.aiapp.run/auth/callback',
+    };
+    const app = createDomonAuthApp();
+
+    const issueRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Cookie: cookie, Origin: 'https://domon.test', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audience: 'comfyui' }),
+      }),
+      audEnv,
+      createExecutionContext(),
+    );
+    expect(issueRes.status).toBe(200);
+    const { ticket, audience } = (await issueRes.json()) as { ticket: string; audience?: string };
+    expect(audience).toBe('comfyui');
+
+    // Wrong OAuth client (dsh_domon-dsh) -> 403 audience_mismatch and ticket stays unconsumed
+    const dshSecret = await managedClientRegistrationSecret(audEnv, 'dsh', 'domon-dsh');
+    const wrongClientRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket, client_id: 'dsh_domon-dsh', client_secret: dshSecret }),
+      }),
+      audEnv,
+      createExecutionContext(),
+    );
+    expect(wrongClientRes.status).toBe(403);
+
+    // Wrong audience via redeem secret -> 403 audience_mismatch
+    const wrongSecretAudRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-aiapp-embed-redeem-secret': REDEEM_SECRET },
+        body: JSON.stringify({ ticket, audience: 'vivari' }),
+      }),
+      audEnv,
+      createExecutionContext(),
+    );
+    expect(wrongSecretAudRes.status).toBe(403);
+
+    // Matching product client (comfyui_domon-comfyui) -> 200
+    const comfySecret = await managedClientRegistrationSecret(audEnv, 'comfyui', 'domon-comfyui');
+    const okRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket, client_id: 'comfyui_domon-comfyui', client_secret: comfySecret }),
+      }),
+      audEnv,
+      createExecutionContext(),
+    );
+    expect(okRes.status).toBe(200);
+    const okJson = (await okRes.json()) as { ok: boolean; audience?: string };
+    expect(okJson.ok).toBe(true);
+    expect(okJson.audience).toBe('comfyui');
+  });
 });
