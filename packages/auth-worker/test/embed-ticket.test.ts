@@ -393,4 +393,52 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
     expect(okJson.ok).toBe(true);
     expect(okJson.audience).toBe('comfyui');
   });
+
+  it('fails closed instead of caching migrated state if ALTER TABLE fails without adding audience', async () => {
+    const app = createDomonAuthApp();
+    let pragmaCalls = 0;
+    const brokenDb = {
+      prepare(sql: string) {
+        const stmt = {
+          bind() {
+            return stmt;
+          },
+          async all<T = Record<string, unknown>>() {
+            if (sql.includes('PRAGMA table_info(embed_tickets)')) {
+              pragmaCalls += 1;
+              return { results: [{ name: 'ticket_hash' }] as T[], success: true, meta: {} };
+            }
+            return { results: [] as T[], success: true, meta: {} };
+          },
+          async first() {
+            return null;
+          },
+          async run() {
+            if (sql.includes('ALTER TABLE embed_tickets ADD COLUMN audience')) {
+              throw new Error('d1_alter_failed');
+            }
+            return { success: true, meta: { changes: 0 } };
+          },
+        };
+        return stmt;
+      },
+    } as unknown as D1Database;
+
+    const brokenEnv: DomonAuthBindings = {
+      ...workerEnv,
+      DATABASE: brokenDb,
+      EMBED_TICKET_REDEEM_SECRET: REDEEM_SECRET,
+    };
+    const r1 = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-aiapp-embed-redeem-secret': REDEEM_SECRET },
+        body: JSON.stringify({ ticket: 'etk_missing_col_123456' }),
+      }),
+      brokenEnv,
+      createExecutionContext(),
+    );
+    expect(r1.status).toBe(500);
+    expect(pragmaCalls).toBe(2);
+  });
 });

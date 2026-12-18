@@ -224,7 +224,14 @@ async function ensureEmbedTicketsTable(db: D1Database): Promise<void> {
     .run();
   const cols = await db.prepare('PRAGMA table_info(embed_tickets)').all<{ name: string }>();
   if (!cols.results.some((c) => c.name === 'audience')) {
-    await db.prepare('ALTER TABLE embed_tickets ADD COLUMN audience TEXT').run().catch(() => {});
+    try {
+      await db.prepare('ALTER TABLE embed_tickets ADD COLUMN audience TEXT').run();
+    } catch (err) {
+      const recheck = await db.prepare('PRAGMA table_info(embed_tickets)').all<{ name: string }>();
+      if (!recheck.results.some((c) => c.name === 'audience')) {
+        throw err;
+      }
+    }
   }
   await db
     .prepare('CREATE INDEX IF NOT EXISTS idx_embed_tickets_exp ON embed_tickets(expires_at_ms)')
