@@ -3,7 +3,11 @@ import { symmetricEncrypt } from 'better-auth/crypto';
 import { describe, expect, it } from 'vitest';
 import { getDb } from '../src/db/client';
 import { appOauthAccessTokens, appOauthClients, users } from '../src/db/schema';
-import { createDomonAuthApp, type DomonAuthBindings } from '../src/index';
+import {
+  createDomonAuthApp,
+  managedClientRegistrationSecret,
+  type DomonAuthBindings,
+} from '../src/index';
 
 const workerEnv: DomonAuthBindings = env;
 const REDEEM_SECRET = 'test-embed-ticket-redeem-secret-0123456789abcdef';
@@ -229,5 +233,88 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
     const okJson = (await okClientRes.json()) as { ok: boolean; sub: string };
     expect(okJson.ok).toBe(true);
     expect(okJson.sub).toBe(userId);
+  });
+
+  it('materializes admitted managed OAuth clients on cold-start /api/auth/embed-ticket/redeem', async () => {
+    const email = `cold-managed-${crypto.randomUUID().slice(0, 8)}@domon.test`;
+    const signUpRes = await SELF.fetch('https://domon.test/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://domon.test' },
+      body: JSON.stringify({ email, password: 'EmbedTicketPass123!', name: 'Cold Managed User' }),
+    });
+    expect(signUpRes.status).toBe(200);
+    const cookie = extractCookieHeader(signUpRes.headers.getSetCookie());
+
+    const managedEnv: DomonAuthBindings = {
+      ...workerEnv,
+      APP_SSO_ENABLED: '1',
+      COMFYUI_OAUTH_CLIENT_SOURCES: 'domon-comfyui',
+      COMFYUI_OAUTH_CALLBACKS: 'https://comfyui.aiapp.run/auth/callback',
+    };
+    const app = createDomonAuthApp();
+
+    const issueRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Cookie: cookie, Origin: 'https://domon.test' },
+      }),
+      managedEnv,
+      createExecutionContext(),
+    );
+    expect(issueRes.status).toBe(200);
+    const { ticket } = (await issueRes.json()) as { ticket: string };
+
+    const validSecret = await managedClientRegistrationSecret(managedEnv, 'comfyui', 'domon-comfyui');
+
+    // Unadmitted managed client -> 401
+    const unadmittedRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ticket,
+          client_id: 'comfyui_unadmitted',
+          client_secret: validSecret,
+        }),
+      }),
+      managedEnv,
+      createExecutionContext(),
+    );
+    expect(unadmittedRes.status).toBe(401);
+
+    // Wrong secret for admitted managed client -> 401
+    const wrongSecretRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ticket,
+          client_id: 'comfyui_domon-comfyui',
+          client_secret: 'wrong-secret',
+        }),
+      }),
+      managedEnv,
+      createExecutionContext(),
+    );
+    expect(wrongSecretRes.status).toBe(401);
+
+    // Valid admitted managed client on cold D1 -> materializes & redeems 200
+    const okRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ticket,
+          client_id: 'comfyui_domon-comfyui',
+          client_secret: validSecret,
+        }),
+      }),
+      managedEnv,
+      createExecutionContext(),
+    );
+    expect(okRes.status).toBe(200);
+    const okJson = (await okRes.json()) as { ok: boolean; scope: string };
+    expect(okJson.ok).toBe(true);
+    expect(okJson.scope).toBe('app:identity');
   });
 });

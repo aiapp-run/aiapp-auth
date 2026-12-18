@@ -6,6 +6,7 @@ import { symmetricDecrypt } from 'better-auth/crypto';
 import { getDb } from '../db/client';
 import { appOauthAccessTokens, appOauthClients, sessions } from '../db/schema';
 import { revokeToken } from '../lib/jwt-denylist';
+import { parseManagedClientId, readManagedOAuthClient } from '../lib/managed-clients';
 import { APP_OAUTH_DISCOVERY_PATHS, appOAuthDiscoveryResponse } from '../lib/oauth-discovery';
 import {
   cancelResponseBody,
@@ -299,7 +300,7 @@ async function verifyEmbedRedeemCaller(
     return false;
   }
 
-  const clientRow = await getDb(c.env)
+  let clientRow = await getDb(c.env)
     .select({
       clientSecret: appOauthClients.clientSecret,
       disabled: appOauthClients.disabled,
@@ -307,6 +308,21 @@ async function verifyEmbedRedeemCaller(
     .from(appOauthClients)
     .where(eq(appOauthClients.clientId, rawClientId))
     .get();
+  if (!clientRow && parseManagedClientId(rawClientId) !== null) {
+    try {
+      await readManagedOAuthClient(c.env, rawClientId);
+      clientRow = await getDb(c.env)
+        .select({
+          clientSecret: appOauthClients.clientSecret,
+          disabled: appOauthClients.disabled,
+        })
+        .from(appOauthClients)
+        .where(eq(appOauthClients.clientId, rawClientId))
+        .get();
+    } catch {
+      // unadmitted managed family/source or unconfigured callback -> fall through to fail closed
+    }
+  }
   if (!clientRow || clientRow.disabled || !clientRow.clientSecret) {
     return false;
   }
