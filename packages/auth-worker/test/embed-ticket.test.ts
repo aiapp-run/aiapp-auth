@@ -54,7 +54,7 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
     );
     expect(unauthRes.status).toBe(401);
 
-    // 2. Cross-origin cookie request -> 403
+    // 2. Cross-origin or missing-Origin cookie request -> 403
     const crossOriginRes = await app.fetch(
       new Request('https://domon.test/api/auth/embed-ticket', {
         method: 'POST',
@@ -64,6 +64,16 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
       createExecutionContext(),
     );
     expect(crossOriginRes.status).toBe(403);
+
+    const missingOriginRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Cookie: cookie },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(missingOriginRes.status).toBe(403);
 
     // 3. Valid same-origin cookie -> 200 ticket
     const issueRes = await app.fetch(

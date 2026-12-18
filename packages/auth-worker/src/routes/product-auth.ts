@@ -333,7 +333,7 @@ productAuthRouter.post(
       return jsonNoStoreResponse({ ok: false, error: 'unauthorized' }, 401);
     }
 
-    if (bearerToken === null && !webSessionOriginAllowed(c)) {
+    if (bearerToken === null && !webSessionOriginAllowed(c, true)) {
       return jsonNoStoreResponse({ ok: false, error: 'origin_invalid' }, 403);
     }
 
