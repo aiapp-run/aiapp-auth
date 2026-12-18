@@ -26,6 +26,7 @@ export interface DomonAuthBindings {
   RESEND_API_BASE?: string;
   WRITE_RATE_LIMITER?: RateLimit;
   POLL_RATE_LIMITER?: RateLimit;
+  EMBED_TICKET_REDEEM_SECRET?: string;
 }
 
 export interface AppVariables {

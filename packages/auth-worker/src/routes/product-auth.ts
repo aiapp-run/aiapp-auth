@@ -1,14 +1,17 @@
-import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import type { D1Database } from '@cloudflare/workers-types';
+import { Hono, type Context } from 'hono';
+import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import { deleteCookie, getCookie } from 'hono/cookie';
+import { symmetricDecrypt } from 'better-auth/crypto';
 import { getDb } from '../db/client';
-import { sessions } from '../db/schema';
+import { appOauthAccessTokens, appOauthClients, sessions } from '../db/schema';
 import { revokeToken } from '../lib/jwt-denylist';
 import { APP_OAUTH_DISCOVERY_PATHS, appOAuthDiscoveryResponse } from '../lib/oauth-discovery';
 import {
   cancelResponseBody,
   extractBearerHeaderToken,
   isJsonContentType,
+  isRecord,
   jsonNoStoreResponse,
   methodNotAllowedResponse,
   readBoundedJsonResponse,
@@ -178,7 +181,245 @@ productAuthRouter.post(
   },
 );
 
+const EMBED_TICKET_TTL_MS = 60_000;
+const ensuredEmbedTicketDbs = new WeakSet<D1Database>();
+
+async function ensureEmbedTicketsTable(db: D1Database): Promise<void> {
+  if (ensuredEmbedTicketDbs.has(db)) return;
+  await db
+    .prepare(
+      'CREATE TABLE IF NOT EXISTS embed_tickets (' +
+        'ticket_hash TEXT PRIMARY KEY, ' +
+        'user_id TEXT NOT NULL, ' +
+        'scope TEXT NOT NULL, ' +
+        'expires_at_ms INTEGER NOT NULL, ' +
+        'consumed_at_ms INTEGER' +
+        ')',
+    )
+    .run();
+  await db
+    .prepare('CREATE INDEX IF NOT EXISTS idx_embed_tickets_exp ON embed_tickets(expires_at_ms)')
+    .run();
+  ensuredEmbedTicketDbs.add(db);
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    bin += String.fromCharCode(bytes[i] ?? 0);
+  }
+  return btoa(bin).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '');
+}
+
+async function sha256DigestBytes(value: string): Promise<Uint8Array> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return new Uint8Array(digest);
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = await sha256DigestBytes(value);
+  let hex = '';
+  for (const b of bytes) {
+    hex += b.toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+async function timingSafeStringEqual(a: string, b: string): Promise<boolean> {
+  if (a.length === 0 || b.length === 0) return false;
+  const [da, db] = await Promise.all([sha256DigestBytes(a), sha256DigestBytes(b)]);
+  return crypto.subtle.timingSafeEqual(da, db);
+}
+
+async function resolveOAuthAccessTokenUserId(
+  c: Context<AuthRouteEnv>,
+  bearerToken: string,
+): Promise<string | null> {
+  const digestBytes = await sha256DigestBytes(bearerToken);
+  const hashedB64Url = bytesToBase64Url(digestBytes);
+  let hashedHex = '';
+  for (const b of digestBytes) {
+    hashedHex += b.toString(16).padStart(2, '0');
+  }
+  const row = await getDb(c.env)
+    .select({ userId: appOauthAccessTokens.userId })
+    .from(appOauthAccessTokens)
+    .where(
+      and(
+        or(
+          eq(appOauthAccessTokens.token, hashedB64Url),
+          eq(appOauthAccessTokens.token, hashedHex),
+          eq(appOauthAccessTokens.token, bearerToken),
+        ),
+        isNull(appOauthAccessTokens.revoked),
+        gt(appOauthAccessTokens.expiresAt, new Date()),
+      ),
+    )
+    .get();
+  return row?.userId ?? null;
+}
+
+function parseBasicAuthHeader(headerValue: string | undefined): { clientId: string; clientSecret: string } | null {
+  if (!headerValue) return null;
+  const match = /^Basic\s+([A-Za-z0-9+/=]+)$/iu.exec(headerValue.trim());
+  if (!match?.[1]) return null;
+  try {
+    const decoded = atob(match[1]);
+    const colonIdx = decoded.indexOf(':');
+    if (colonIdx <= 0) return null;
+    return {
+      clientId: decodeURIComponent(decoded.slice(0, colonIdx)),
+      clientSecret: decodeURIComponent(decoded.slice(colonIdx + 1)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function verifyEmbedRedeemCaller(
+  c: Context<AuthRouteEnv>,
+  body: Record<string, unknown>,
+): Promise<boolean> {
+  const configuredSecret = c.env.EMBED_TICKET_REDEEM_SECRET?.trim() ?? '';
+  const presentedSecret = c.req.header('x-aiapp-embed-redeem-secret')?.trim() ?? '';
+  if (configuredSecret.length >= 16 && presentedSecret.length > 0) {
+    if (await timingSafeStringEqual(configuredSecret, presentedSecret)) {
+      return true;
+    }
+  }
+
+  const basic = parseBasicAuthHeader(c.req.header('authorization'));
+  const rawClientId =
+    basic?.clientId ??
+    (typeof body['client_id'] === 'string' ? body['client_id'].trim() : '');
+  const rawClientSecret =
+    basic?.clientSecret ??
+    (typeof body['client_secret'] === 'string' ? body['client_secret'].trim() : '');
+  if (rawClientId.length === 0 || rawClientSecret.length === 0) {
+    return false;
+  }
+
+  const clientRow = await getDb(c.env)
+    .select({
+      clientSecret: appOauthClients.clientSecret,
+      disabled: appOauthClients.disabled,
+    })
+    .from(appOauthClients)
+    .where(eq(appOauthClients.clientId, rawClientId))
+    .get();
+  if (!clientRow || clientRow.disabled || !clientRow.clientSecret) {
+    return false;
+  }
+  try {
+    const decrypted = await symmetricDecrypt({
+      key: c.env.BETTER_AUTH_SECRET,
+      data: clientRow.clientSecret,
+    });
+    return await timingSafeStringEqual(decrypted, rawClientSecret);
+  } catch {
+    return false;
+  }
+}
+
+productAuthRouter.post(
+  '/api/auth/embed-ticket',
+  authBodyLimit,
+  rateLimitedWrite('embed-ticket'),
+  async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const rawAuthHeader = c.req.header('authorization');
+    const bearerToken = extractBearerHeaderToken(rawAuthHeader);
+    if (rawAuthHeader !== undefined && bearerToken === null) {
+      return jsonNoStoreResponse({ ok: false, error: 'unauthorized' }, 401);
+    }
+
+    if (bearerToken === null && !webSessionOriginAllowed(c)) {
+      return jsonNoStoreResponse({ ok: false, error: 'origin_invalid' }, 403);
+    }
+
+    let userId: string | null = null;
+    const resolved = await resolveUser(c);
+    if (resolved) {
+      userId = resolved.id;
+    } else if (bearerToken !== null) {
+      userId = await resolveOAuthAccessTokenUserId(c, bearerToken);
+    }
+
+    if (!userId) {
+      return jsonNoStoreResponse({ ok: false, error: 'unauthorized' }, 401);
+    }
+
+    await ensureEmbedTicketsTable(c.env.DATABASE);
+    const ticketBytes = crypto.getRandomValues(new Uint8Array(32));
+    const ticket = `etk_${bytesToBase64Url(ticketBytes)}`;
+    const ticketHash = await sha256Hex(ticket);
+    const nowMs = Date.now();
+    await c.env.DATABASE.prepare('DELETE FROM embed_tickets WHERE expires_at_ms <= ?').bind(nowMs).run();
+    await c.env.DATABASE.prepare(
+      'INSERT INTO embed_tickets (ticket_hash, user_id, scope, expires_at_ms, consumed_at_ms) VALUES (?, ?, ?, ?, NULL)',
+    )
+      .bind(ticketHash, userId, 'app:identity', nowMs + EMBED_TICKET_TTL_MS)
+      .run();
+
+    return jsonNoStoreResponse({ ok: true, ticket, expiresIn: 60 }, 200);
+  },
+);
+
+productAuthRouter.post('/api/auth/embed-ticket/redeem', authBodyLimit, async (c) => {
+  c.header('Cache-Control', 'private, no-store');
+  const rawType = c.req.header('content-type');
+  if (rawType !== undefined && !isJsonContentType(rawType)) {
+    return jsonNoStoreResponse({ ok: false, error: 'UNSUPPORTED_MEDIA_TYPE' }, 415);
+  }
+  const parsedBody = await readBoundedJsonResponse(c.req.raw, 4096, 16, false);
+  if (!parsedBody.ok || !isRecord(parsedBody.value)) {
+    return jsonNoStoreResponse({ ok: false, error: 'invalid_request' }, 400);
+  }
+  const body = parsedBody.value;
+  if (!(await verifyEmbedRedeemCaller(c, body))) {
+    return jsonNoStoreResponse({ ok: false, error: 'unauthorized_redeemer' }, 401);
+  }
+
+  const ticket = typeof body['ticket'] === 'string' ? body['ticket'].trim() : '';
+  if (!ticket.startsWith('etk_') || ticket.length < 16 || ticket.length > 128) {
+    return jsonNoStoreResponse({ ok: false, error: 'invalid_or_replayed_ticket' }, 401);
+  }
+
+  await ensureEmbedTicketsTable(c.env.DATABASE);
+  const ticketHash = await sha256Hex(ticket);
+  const nowMs = Date.now();
+  const row = await c.env.DATABASE.prepare(
+    'SELECT user_id, scope FROM embed_tickets WHERE ticket_hash = ? AND consumed_at_ms IS NULL AND expires_at_ms > ?',
+  )
+    .bind(ticketHash, nowMs)
+    .first<{ user_id: string; scope: string }>();
+  if (!row) {
+    return jsonNoStoreResponse({ ok: false, error: 'invalid_or_replayed_ticket' }, 401);
+  }
+
+  const consumeRes = await c.env.DATABASE.prepare(
+    'UPDATE embed_tickets SET consumed_at_ms = ? WHERE ticket_hash = ? AND consumed_at_ms IS NULL AND expires_at_ms > ?',
+  )
+    .bind(nowMs, ticketHash, nowMs)
+    .run();
+  if ((consumeRes.meta?.changes ?? 0) !== 1) {
+    return jsonNoStoreResponse({ ok: false, error: 'invalid_or_replayed_ticket' }, 401);
+  }
+
+  return jsonNoStoreResponse(
+    {
+      ok: true,
+      sub: row.user_id,
+      userId: row.user_id,
+      scope: row.scope,
+    },
+    200,
+  );
+});
+
 productAuthRouter.all('/api/auth/session', () =>
   methodNotAllowedResponse(['GET', 'HEAD', 'POST', 'DELETE']),
 );
 productAuthRouter.all('/api/auth/token', () => methodNotAllowedResponse(['POST']));
+productAuthRouter.all('/api/auth/embed-ticket', () => methodNotAllowedResponse(['POST']));
+productAuthRouter.all('/api/auth/embed-ticket/redeem', () => methodNotAllowedResponse(['POST']));

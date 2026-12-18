@@ -76,6 +76,8 @@ function isJsonApiRoute(pathname: string): boolean {
     pathname === '/api/auth/sessions' ||
     pathname.startsWith('/api/auth/sessions/') ||
     pathname === '/api/auth/token' ||
+    pathname === '/api/auth/embed-ticket' ||
+    pathname === '/api/auth/embed-ticket/redeem' ||
     pathname === '/api/auth/oauth2/token' ||
     pathname === '/api/auth/oauth2/revoke' ||
     pathname === '/.well-known/oauth-authorization-server' ||

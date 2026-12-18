@@ -1,0 +1,212 @@
+import { createExecutionContext, env, SELF } from 'cloudflare:test';
+import { symmetricEncrypt } from 'better-auth/crypto';
+import { describe, expect, it } from 'vitest';
+import { getDb } from '../src/db/client';
+import { appOauthAccessTokens, appOauthClients, users } from '../src/db/schema';
+import { createDomonAuthApp, type DomonAuthBindings } from '../src/index';
+
+const workerEnv: DomonAuthBindings = env;
+const REDEEM_SECRET = 'test-embed-ticket-redeem-secret-0123456789abcdef';
+
+function extractCookieHeader(setCookies: string[]): string {
+  return setCookies
+    .map((c) => c.split(';')[0]?.trim())
+    .filter(Boolean)
+    .join('; ');
+}
+
+async function sha256Base64Url(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  let bin = '';
+  for (const b of new Uint8Array(digest)) {
+    bin += String.fromCharCode(b);
+  }
+  return btoa(bin).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '');
+}
+
+describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => {
+  it('issues single-use opaque tickets for cookie sessions, enforces origin & redeem auth, and rejects replays', async () => {
+    const email = `embed-${crypto.randomUUID().slice(0, 8)}@domon.test`;
+    const signUpRes = await SELF.fetch('https://domon.test/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://domon.test' },
+      body: JSON.stringify({ email, password: 'EmbedTicketPass123!', name: 'Embed User' }),
+    });
+    expect(signUpRes.status).toBe(200);
+    const signUpJson = (await signUpRes.json()) as { user: { id: string } };
+    const userId = signUpJson.user.id;
+    const cookie = extractCookieHeader(signUpRes.headers.getSetCookie());
+
+    const app = createDomonAuthApp();
+    const envWithSecret: DomonAuthBindings = {
+      ...workerEnv,
+      EMBED_TICKET_REDEEM_SECRET: REDEEM_SECRET,
+    };
+
+    // 1. Unauthenticated -> 401
+    const unauthRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Origin: 'https://domon.test' },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(unauthRes.status).toBe(401);
+
+    // 2. Cross-origin cookie request -> 403
+    const crossOriginRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Cookie: cookie, Origin: 'https://evil.example' },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(crossOriginRes.status).toBe(403);
+
+    // 3. Valid same-origin cookie -> 200 ticket
+    const issueRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Cookie: cookie, Origin: 'https://domon.test' },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(issueRes.status).toBe(200);
+    const issueJson = (await issueRes.json()) as { ok: boolean; ticket: string; expiresIn: number };
+    expect(issueJson.ok).toBe(true);
+    expect(issueJson.ticket.startsWith('etk_')).toBe(true);
+    expect(issueJson.expiresIn).toBe(60);
+
+    // 4. Redeem without secret -> 401
+    const noSecretRedeem = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket: issueJson.ticket }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(noSecretRedeem.status).toBe(401);
+
+    // 5. Redeem with valid secret -> 200 sub/userId
+    const okRedeem = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-aiapp-embed-redeem-secret': REDEEM_SECRET,
+        },
+        body: JSON.stringify({ ticket: issueJson.ticket }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(okRedeem.status).toBe(200);
+    const redeemJson = (await okRedeem.json()) as { ok: boolean; sub: string; userId: string; scope: string };
+    expect(redeemJson).toEqual({
+      ok: true,
+      sub: userId,
+      userId,
+      scope: 'app:identity',
+    });
+
+    // 6. Replay same ticket -> 401
+    const replayRedeem = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-aiapp-embed-redeem-secret': REDEEM_SECRET,
+        },
+        body: JSON.stringify({ ticket: issueJson.ticket }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(replayRedeem.status).toBe(401);
+  });
+
+  it('accepts OAuth2 Bearer access tokens and confidential OAuth client_id/client_secret redemption', async () => {
+    const db = getDb(workerEnv);
+    const userId = `usr_oauth_${crypto.randomUUID().slice(0, 8)}`;
+    const clientId = `comfyui_test_${crypto.randomUUID().slice(0, 8)}`;
+    const clientSecret = 'comfy-confidential-secret-0123456789';
+    const rawAccessToken = `oat_${crypto.randomUUID()}`;
+    const now = new Date();
+
+    await db.insert(users).values({
+      id: userId,
+      name: 'OAuth Embed User',
+      email: `${userId}@domon.test`,
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const encryptedSecret = await symmetricEncrypt({
+      key: workerEnv.BETTER_AUTH_SECRET,
+      data: clientSecret,
+    });
+    await db.insert(appOauthClients).values({
+      id: crypto.randomUUID(),
+      clientId,
+      clientSecret: encryptedSecret,
+      disabled: false,
+      redirectUris: JSON.stringify(['https://comfy.domon.test/auth/callback']),
+      createdAt: now,
+      updatedAt: now,
+      name: 'ComfyUI Test Client',
+    });
+    await db.insert(appOauthAccessTokens).values({
+      id: crypto.randomUUID(),
+      token: await sha256Base64Url(rawAccessToken),
+      clientId,
+      userId,
+      expiresAt: new Date(now.getTime() + 300_000),
+      createdAt: now,
+      scopes: JSON.stringify(['app:identity']),
+    });
+
+    const app = createDomonAuthApp();
+    const issueRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rawAccessToken}` },
+      }),
+      workerEnv,
+      createExecutionContext(),
+    );
+    expect(issueRes.status).toBe(200);
+    const { ticket } = (await issueRes.json()) as { ticket: string };
+
+    // Wrong client_secret -> 401
+    const badClientRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket, client_id: clientId, client_secret: 'wrong-secret' }),
+      }),
+      workerEnv,
+      createExecutionContext(),
+    );
+    expect(badClientRes.status).toBe(401);
+
+    // Valid client_id + client_secret -> 200
+    const okClientRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket, client_id: clientId, client_secret: clientSecret }),
+      }),
+      workerEnv,
+      createExecutionContext(),
+    );
+    expect(okClientRes.status).toBe(200);
+    const okJson = (await okClientRes.json()) as { ok: boolean; sub: string };
+    expect(okJson.ok).toBe(true);
+    expect(okJson.sub).toBe(userId);
+  });
+});
