@@ -105,16 +105,29 @@ const AUTH_UI_CSP = [
 
 export const authUiRouter = new Hono<AuthRouteEnv>();
 
-authUiRouter.get('/', (c, next) => {
-  const panelQuery = readValidatedQueryPanel(new URL(c.req.url));
+authUiRouter.get('/', (c) => {
+  const url = new URL(c.req.url);
+  const panelQuery = readValidatedQueryPanel(url);
   if (!panelQuery.present) {
-    return next();
+    c.header('Cache-Control', 'private, no-store');
+    return c.redirect(`/auth/${url.search}`, 302);
   }
   if (!panelQuery.panel) {
     return invalidPanelResponse();
   }
   return redirectToPanel(c, panelQuery.panel);
 });
+
+authUiRouter.get('/login', (c) => {
+  const url = new URL(c.req.url);
+  const panelQuery = readValidatedQueryPanel(url);
+  if (panelQuery.present && !panelQuery.panel) {
+    return invalidPanelResponse();
+  }
+  c.header('Cache-Control', 'private, no-store');
+  return c.redirect(`/auth/login${url.search}`, 302);
+});
+authUiRouter.all('/login', () => methodNotAllowedResponse(['GET', 'HEAD']));
 
 function handleAccountRoot(c: Context<AuthRouteEnv>): Response {
   const panelQuery = readValidatedQueryPanel(new URL(c.req.url));

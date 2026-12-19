@@ -145,6 +145,20 @@ describe('parseAccountPanel and auth-ui fail-closed panel routing', () => {
     }
   });
 
+  it('redirects / and /login to /auth/ and /auth/login while preserving query strings and rejecting POST with 405', async () => {
+    const rootZh = await SELF.fetch('https://domon.test/?lang=zh-CN', { redirect: 'manual' });
+    expect(rootZh.status).toBe(302);
+    expect(rootZh.headers.get('location')).toBe('/auth/?lang=zh-CN');
+
+    const loginZh = await SELF.fetch('https://domon.test/login?lang=zh-CN', { redirect: 'manual' });
+    expect(loginZh.status).toBe(302);
+    expect(loginZh.headers.get('location')).toBe('/auth/login?lang=zh-CN');
+
+    const rootPost = await SELF.fetch('https://domon.test/', { method: 'POST' });
+    expect(rootPost.status).toBe(405);
+    expect(rootPost.headers.get('allow')).toBe('GET, HEAD');
+  });
+
   it('redirects valid /?panel= requests to /auth/?panel= and fails closed on invalid values', async () => {
     for (const panel of ACCOUNT_PANELS) {
       const res = await SELF.fetch(`https://domon.test/?panel=${panel}`, {
