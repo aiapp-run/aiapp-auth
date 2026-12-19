@@ -66,13 +66,18 @@ test('auth-ui index/dist and auth views include styled .domon-auth-legal footer 
 
   for (const viewFile of ['AuthView.vue', 'AppAuthorizationView.vue', 'RecoveryView.vue', 'AppConnectionsView.vue']) {
     const src = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', viewFile), 'utf8');
-    assert.match(src, /class="domon-auth-legal"/, `${viewFile} missing .domon-auth-legal`);
+    assert.match(src, /class="domon-auth-legal"\s+:aria-label="t\('auth\.legalNavLabel'\)"/, `${viewFile} missing localized .domon-auth-legal`);
     assert.match(src, /brand\.termsUrl \?\? '\/terms'/, `${viewFile} missing termsUrl link`);
     assert.match(src, /brand\.privacyUrl \?\? '\/privacy'/, `${viewFile} missing privacyUrl link`);
   }
 
   const authViewSrc = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', 'AuthView.vue'), 'utf8');
   assert.match(authViewSrc, /:autocomplete="tab === 'register' \? 'new-password' : 'current-password'"/);
+  assert.match(authViewSrc, /:to="localizedBrandLegalUrl\('\/recovery', authLocale\)"/);
+  const recoverySrc = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', 'RecoveryView.vue'), 'utf8');
+  assert.match(recoverySrc, /:to="localizedBrandLegalUrl\('\/login', authLocale\)"/);
+  const appAuthSrc = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', 'AppAuthorizationView.vue'), 'utf8');
+  assert.match(appAuthSrc, /:href="localizedBrandLegalUrl\('\/auth\/apps', authLocale\)"/);
 });
 
 test('localizedBrandLegalUrl preserves ?lang=zh-CN for same-origin legal links only', () => {

@@ -368,7 +368,7 @@ function renderAuthLegalHtml(kind: 'terms' | 'privacy', brandName: string, local
   </style>
 </head>
 <body>
-  <p><a href="/auth">${escapeLegalHtml(backLabel)}</a> · <a href="${escapeLegalHtml(otherHref)}">${escapeLegalHtml(otherLabel)}</a></p>
+  <p><a href="${isZh ? '/auth?lang=zh-CN' : '/auth'}">${escapeLegalHtml(backLabel)}</a> · <a href="${escapeLegalHtml(otherHref)}">${escapeLegalHtml(otherLabel)}</a></p>
   <h1>${heading}</h1>
   <section class="card"><p>${escapeLegalHtml(body)}</p></section>
 </body>

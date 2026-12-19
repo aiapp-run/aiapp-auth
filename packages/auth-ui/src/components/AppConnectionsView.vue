@@ -291,7 +291,7 @@ onMounted(() => {
         <p v-if="revokeStatus" role="status">{{ revokeStatus }}</p>
         <p v-else-if="revokeError" role="alert">{{ revokeError }}</p>
       </div>
-      <nav class="domon-auth-legal" aria-label="Legal">
+      <nav class="domon-auth-legal" :aria-label="t('auth.legalNavLabel')">
         <a :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)">{{ t('auth.termsLink') }}</a>
         <a :href="localizedBrandLegalUrl(brand.privacyUrl ?? '/privacy', authLocale)">{{ t('auth.privacyLink') }}</a>
       </nav>

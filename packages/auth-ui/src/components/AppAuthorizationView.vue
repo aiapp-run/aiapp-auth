@@ -113,8 +113,8 @@ async function decide(accept: boolean) {
           <a v-else-if="!visitor" :href="loginPath" data-testid="app-sign-in">{{ t('appAuth.signInContinue') }}</a>
         </template>
       </template>
-      <a href="/auth/apps">{{ t('appAuth.manageConnected') }}</a>
-      <nav class="domon-auth-legal" aria-label="Legal">
+      <a :href="localizedBrandLegalUrl('/auth/apps', authLocale)">{{ t('appAuth.manageConnected') }}</a>
+      <nav class="domon-auth-legal" :aria-label="t('auth.legalNavLabel')">
         <a :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)">{{ t('auth.termsLink') }}</a>
         <a :href="localizedBrandLegalUrl(brand.privacyUrl ?? '/privacy', authLocale)">{{ t('auth.privacyLink') }}</a>
       </nav>

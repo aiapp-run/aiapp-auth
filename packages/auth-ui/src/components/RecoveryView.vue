@@ -193,7 +193,7 @@ function switchToRequestMode() {
             {{ t('recovery.resetSent') }}
           </p>
           <div class="domon-auth-actions">
-            <router-link to="/login">{{ t('recovery.backToSignIn') }}</router-link>
+            <router-link :to="localizedBrandLegalUrl('/login', authLocale)">{{ t('recovery.backToSignIn') }}</router-link>
           </div>
         </template>
         <form v-else class="domon-auth-form" @submit.prevent="handleRequestReset">
@@ -211,11 +211,11 @@ function switchToRequestMode() {
             {{ busy ? t('recovery.sending') : t('recovery.sendResetLink') }}
           </button>
           <div class="domon-auth-actions">
-            <router-link to="/login">{{ t('recovery.backToSignIn') }}</router-link>
+            <router-link :to="localizedBrandLegalUrl('/login', authLocale)">{{ t('recovery.backToSignIn') }}</router-link>
           </div>
         </form>
       </template>
-      <nav class="domon-auth-legal" aria-label="Legal">
+      <nav class="domon-auth-legal" :aria-label="t('auth.legalNavLabel')">
         <a :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)">{{ t('auth.termsLink') }}</a>
         <a :href="localizedBrandLegalUrl(brand.privacyUrl ?? '/privacy', authLocale)">{{ t('auth.privacyLink') }}</a>
       </nav>

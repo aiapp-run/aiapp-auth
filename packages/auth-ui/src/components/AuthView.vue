@@ -151,10 +151,10 @@ async function submit() {
           {{ tab === 'register' ? t('auth.createAccount') : t('auth.signInButton') }}
         </button>
         <div v-if="tab === 'login'" class="domon-auth-actions">
-          <router-link to="/recovery">{{ t('auth.forgotPassword') }}</router-link>
+          <router-link :to="localizedBrandLegalUrl('/recovery', authLocale)">{{ t('auth.forgotPassword') }}</router-link>
         </div>
       </form>
-      <nav class="domon-auth-legal" aria-label="Legal">
+      <nav class="domon-auth-legal" :aria-label="t('auth.legalNavLabel')">
         <a :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)">{{ t('auth.termsLink') }}</a>
         <a :href="localizedBrandLegalUrl(brand.privacyUrl ?? '/privacy', authLocale)">{{ t('auth.privacyLink') }}</a>
       </nav>
