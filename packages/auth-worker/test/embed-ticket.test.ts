@@ -528,5 +528,16 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
       createExecutionContext(),
     );
     expect(badCtRes.status).toBe(415);
+
+    const missingCtNonEmptyRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rawEnabledAccess}` },
+        body: JSON.stringify({ audience: 'comfyui' }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(missingCtNonEmptyRes.status).toBe(415);
   });
 });

@@ -409,7 +409,28 @@ productAuthRouter.post(
     if (rawType !== undefined && !isJsonContentType(rawType)) {
       return jsonNoStoreResponse({ ok: false, error: 'UNSUPPORTED_MEDIA_TYPE' }, 415);
     }
-    if (rawType !== undefined && isJsonContentType(rawType)) {
+    if (rawType === undefined) {
+      if (c.req.raw.body !== null) {
+        const reader = c.req.raw.body.getReader();
+        let hasBytes = false;
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value !== undefined && value.byteLength > 0) {
+              hasBytes = true;
+              await reader.cancel().catch(() => {});
+              break;
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        if (hasBytes) {
+          return jsonNoStoreResponse({ ok: false, error: 'UNSUPPORTED_MEDIA_TYPE' }, 415);
+        }
+      }
+    } else {
       const parsedIssueBody = await readBoundedJsonResponse(c.req.raw, 4096, 16, true);
       if (!parsedIssueBody.ok) {
         return jsonNoStoreResponse({ ok: false, error: 'invalid_request' }, 400);
