@@ -230,6 +230,7 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(isAllowedHttpOriginOrCallbackUrl('https://app.example.com/oauth/callback')).toBe(true);
     expect(isAllowedHttpOriginOrCallbackUrl('http://127.0.0.1:19858/oauth/callback')).toBe(true);
     expect(isAllowedHttpOriginOrCallbackUrl('http://localhost:3000/cb')).toBe(true);
+    expect(isAllowedHttpOriginOrCallbackUrl('http://git.aiapp.localhost:19809/user/oauth2/domon-git/callback')).toBe(true);
     expect(isAllowedHttpOriginOrCallbackUrl('https://app.example.com/cb\n')).toBe(false);
     expect(isAllowedHttpOriginOrCallbackUrl('https://app.example.com/cb\t')).toBe(false);
     expect(isAllowedHttpOriginOrCallbackUrl('https://user:pass@app.example.com/cb')).toBe(false);

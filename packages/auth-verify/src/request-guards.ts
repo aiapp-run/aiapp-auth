@@ -114,7 +114,7 @@ export function isAllowedHttpOriginOrCallbackUrl(raw: string): boolean {
     const url = new URL(raw);
     if (url.username || url.password || url.hash) return false;
     if (url.protocol === 'https:') return true;
-    return url.protocol === 'http:' && isLoopbackHostname(url.hostname);
+    return url.protocol === 'http:' && isLoopbackHostname(url.hostname, true);
   } catch {
     return false;
   }
