@@ -154,6 +154,10 @@ async function submit() {
           <router-link to="/recovery">{{ t('auth.forgotPassword') }}</router-link>
         </div>
       </form>
+      <nav class="domon-auth-legal" aria-label="Legal">
+        <a :href="brand.termsUrl ?? '/terms'">{{ t('auth.termsLink') }}</a>
+        <a :href="brand.privacyUrl ?? '/privacy'">{{ t('auth.privacyLink') }}</a>
+      </nav>
     </section>
   </main>
 </template>

@@ -8,11 +8,15 @@ test('parseAuthBrandPayload validates white-label payloads and rejects unsafe/bi
       name: 'Domon AI',
       subtitle: 'Domon Identity',
       accentColor: '#243B5A',
+      termsUrl: '/terms',
+      privacyUrl: 'https://domon.ai/privacy',
     }),
     {
       name: 'Domon AI',
       subtitle: 'Domon Identity',
       accentColor: '#243B5A',
+      termsUrl: '/terms',
+      privacyUrl: 'https://domon.ai/privacy',
     },
   );
 
@@ -21,6 +25,8 @@ test('parseAuthBrandPayload validates white-label payloads and rejects unsafe/bi
       name: 'Evil\u202EBrand',
       subtitle: '',
       accentColor: 'javascript:alert(1)',
+      termsUrl: '//evil.example/terms',
+      privacyUrl: 'javascript:alert(1)',
     }),
     DEFAULT_AUTH_BRAND,
   );

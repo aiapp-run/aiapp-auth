@@ -72,4 +72,55 @@ describe('GET /api/auth/brand white-label configuration', () => {
     );
     expect(res.status).toBe(405);
   });
+
+  it('validates AUTH_BRAND_TERMS_URL and AUTH_BRAND_PRIVACY_URL and serves bilingual /terms & /privacy', async () => {
+    const customEnv = {
+      ...env,
+      AUTH_BRAND_NAME: 'Acme Identity',
+      AUTH_BRAND_TERMS_URL: 'https://acme.example/terms',
+      AUTH_BRAND_PRIVACY_URL: 'javascript:alert(1)',
+    };
+    const brandRes = await worker.fetch(
+      new Request('https://auth.example/api/auth/brand', { headers: { Accept: 'application/json' } }),
+      customEnv,
+      ctx,
+    );
+    expect(brandRes.status).toBe(200);
+    expect(await brandRes.json()).toEqual({
+      name: 'Acme Identity',
+      subtitle: 'Open AI App Identity & OAuth2',
+      accentColor: '#2563eb',
+      termsUrl: 'https://acme.example/terms',
+    });
+
+    for (const path of ['/terms', '/privacy'] as const) {
+      const zhRes = await worker.fetch(
+        new Request(`https://auth.example${path}`, {
+          headers: { 'Accept-Language': 'zh-CN,zh;q=0.9' },
+        }),
+        customEnv,
+        ctx,
+      );
+      expect(zhRes.status).toBe(200);
+      expect(zhRes.headers.get('vary')).toBe('Accept-Language');
+      const zhHtml = await zhRes.text();
+      expect(zhHtml).toContain('<html lang="zh-CN">');
+      expect(zhHtml).toContain('Acme Identity');
+
+      const enRes = await worker.fetch(
+        new Request(`https://auth.example${path}?lang=en`),
+        customEnv,
+        ctx,
+      );
+      expect(enRes.status).toBe(200);
+      expect(await enRes.text()).toContain('<html lang="en">');
+
+      const postRes = await worker.fetch(
+        new Request(`https://auth.example${path}`, { method: 'POST' }),
+        customEnv,
+        ctx,
+      );
+      expect(postRes.status).toBe(405);
+    }
+  });
 });

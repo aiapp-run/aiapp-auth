@@ -5,6 +5,8 @@ export interface AuthBrandConfig {
   readonly name: string;
   readonly subtitle: string;
   readonly accentColor: string;
+  readonly termsUrl?: string;
+  readonly privacyUrl?: string;
 }
 
 export const DEFAULT_AUTH_BRAND: AuthBrandConfig = {
@@ -22,6 +24,24 @@ function safeBoundedBrandText(raw: unknown, maxLen: number, fallback: string): s
   return trimmed;
 }
 
+function safeBrandLegalUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || hasControlOrBidiChars(raw)) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 256 || /\s/.test(trimmed)) return undefined;
+  if (trimmed.startsWith('/')) {
+    return trimmed.startsWith('//') ? undefined : trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
+      return undefined;
+    }
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+}
+
 export function parseAuthBrandPayload(raw: unknown): AuthBrandConfig {
   if (!isSafeObjectRecord(raw)) return DEFAULT_AUTH_BRAND;
   const name = safeBoundedBrandText(Reflect.get(raw, 'name'), 80, DEFAULT_AUTH_BRAND.name);
@@ -31,7 +51,15 @@ export function parseAuthBrandPayload(raw: unknown): AuthBrandConfig {
     typeof rawAccent === 'string' && HEX_COLOR_RE.test(rawAccent.trim())
       ? rawAccent.trim()
       : DEFAULT_AUTH_BRAND.accentColor;
-  return { name, subtitle, accentColor };
+  const termsUrl = safeBrandLegalUrl(Reflect.get(raw, 'termsUrl'));
+  const privacyUrl = safeBrandLegalUrl(Reflect.get(raw, 'privacyUrl'));
+  return {
+    name,
+    subtitle,
+    accentColor,
+    ...(termsUrl !== undefined ? { termsUrl } : {}),
+    ...(privacyUrl !== undefined ? { privacyUrl } : {}),
+  };
 }
 
 export async function fetchAuthBrand(fetchImpl: typeof fetch = globalThis.fetch): Promise<AuthBrandConfig> {

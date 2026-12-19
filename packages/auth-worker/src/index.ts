@@ -293,6 +293,88 @@ export function createDomonAuthApp() {
   });
   app.all('/health', () => methodNotAllowedResponse(['GET', 'HEAD']));
 
+function safeBrandLegalUrl(raw: string | undefined): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 256 || /[\u0000-\u0020\u007f-\u009f]/.test(trimmed)) {
+    return undefined;
+  }
+  if (trimmed.startsWith('/')) {
+    return trimmed.startsWith('//') ? undefined : trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
+      return undefined;
+    }
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+}
+
+function escapeLegalHtml(raw: string): string {
+  return raw
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function resolveAuthLegalLocale(reqUrl: URL, acceptLangHeader: string | undefined): 'zh-CN' | 'en' {
+  const param = (reqUrl.searchParams.get('lang') ?? reqUrl.searchParams.get('locale') ?? '').trim().toLowerCase();
+  if (param.startsWith('zh')) return 'zh-CN';
+  if (param.startsWith('en')) return 'en';
+  return (acceptLangHeader ?? '').toLowerCase().includes('zh') ? 'zh-CN' : 'en';
+}
+
+function renderAuthLegalHtml(kind: 'terms' | 'privacy', brandName: string, locale: 'zh-CN' | 'en'): string {
+  const isZh = locale === 'zh-CN';
+  const title =
+    kind === 'terms'
+      ? isZh
+        ? `${brandName} 服务条款`
+        : `${brandName} Terms of Service`
+      : isZh
+        ? `${brandName} 隐私政策`
+        : `${brandName} Privacy Policy`;
+  const heading = escapeLegalHtml(title);
+  const body =
+    kind === 'terms'
+      ? isZh
+        ? `${brandName} 提供身份认证、OAuth2/PKCE 应用授权与会话管理服务。使用本认证服务即表示您同意妥善保管登录凭证，不进行未授权访问、凭证撞库或滥用行为，并在授权第三方 AI 应用时审慎核对所授予的权限范围（如 app:identity）。`
+        : `${brandName} provides authentication, OAuth2/PKCE app authorization, and session management. By using this service, you agree to safeguard your credentials, refrain from unauthorized access or credential abuse, and review requested permission scopes (such as app:identity) when authorizing AI Apps.`
+      : isZh
+        ? `${brandName} 仅在身份验证、会话安全与应用授权确认所需的最小范围内处理账号邮箱、会话标识及授权记录，不出售个人数据。依据 GDPR 与 PIPL 原则，您可在账户设置中撤销已授权应用或联系站点管理员申请导出及删除账户数据。`
+        : `${brandName} processes only the minimum account email, session identifiers, and authorization records required for sign-in, session security, and app consent, and never sells personal data. Consistent with GDPR and PIPL principles, you may revoke app authorizations in account settings or contact the site administrator for data export or erasure.`;
+  const backLabel = isZh ? '← 返回登录' : '← Back to Sign In';
+  const otherHref = kind === 'terms' ? `/privacy?lang=${locale}` : `/terms?lang=${locale}`;
+  const otherLabel =
+    kind === 'terms' ? (isZh ? '隐私政策' : 'Privacy Policy') : isZh ? '服务条款' : 'Terms of Service';
+  return `<!doctype html>
+<html lang="${locale}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${heading}</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; max-width: 720px; margin-inline: auto; padding: 36px 20px; line-height: 1.7; background: #f8fafc; color: #0f172a; }
+    @media (prefers-color-scheme: dark) { body { background: #0b1120; color: #f1f5f9; } }
+    a { color: #2563eb; text-decoration: none; font-weight: 500; }
+    a:hover { text-decoration: underline; }
+    .card { padding: 20px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.35); }
+  </style>
+</head>
+<body>
+  <p><a href="/auth">${escapeLegalHtml(backLabel)}</a> · <a href="${escapeLegalHtml(otherHref)}">${escapeLegalHtml(otherLabel)}</a></p>
+  <h1>${heading}</h1>
+  <section class="card"><p>${escapeLegalHtml(body)}</p></section>
+</body>
+</html>`;
+}
+
   app.on(['GET', 'HEAD'], '/api/auth/brand', (c) => {
     c.header('Cache-Control', 'public, max-age=300');
     if (c.req.method === 'HEAD') {
@@ -301,13 +383,36 @@ export function createDomonAuthApp() {
     const rawName = c.env.AUTH_BRAND_NAME?.trim() ?? '';
     const rawSubtitle = c.env.AUTH_BRAND_SUBTITLE?.trim() ?? '';
     const rawAccent = c.env.AUTH_BRAND_ACCENT?.trim() ?? '';
+    const termsUrl = safeBrandLegalUrl(c.env.AUTH_BRAND_TERMS_URL);
+    const privacyUrl = safeBrandLegalUrl(c.env.AUTH_BRAND_PRIVACY_URL);
     return c.json({
       name: rawName.length > 0 && rawName.length <= 80 ? rawName : 'AI App Auth',
       subtitle: rawSubtitle.length > 0 && rawSubtitle.length <= 160 ? rawSubtitle : 'Open AI App Identity & OAuth2',
       accentColor: /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '#2563eb',
+      ...(termsUrl !== undefined ? { termsUrl } : {}),
+      ...(privacyUrl !== undefined ? { privacyUrl } : {}),
     });
   });
   app.all('/api/auth/brand', () => methodNotAllowedResponse(['GET', 'HEAD']));
+
+  for (const legalKind of ['terms', 'privacy'] as const) {
+    const routePath = `/${legalKind}`;
+    app.on(['GET', 'HEAD'], routePath, (c) => {
+      const reqUrl = new URL(c.req.url);
+      const rawName = c.env.AUTH_BRAND_NAME?.trim() ?? '';
+      const brandName = rawName.length > 0 && rawName.length <= 80 ? rawName : 'AI App Auth';
+      const locale = resolveAuthLegalLocale(reqUrl, c.req.header('accept-language'));
+      const html = renderAuthLegalHtml(legalKind, brandName, locale);
+      const headers: Record<string, string> = {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'public, max-age=300',
+        vary: 'Accept-Language',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+      };
+      return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(html, 200, headers);
+    });
+    app.all(routePath, () => methodNotAllowedResponse(['GET', 'HEAD']));
+  }
 
   app.route('/', authUiRouter);
   app.route('/', productAuthRouter);
