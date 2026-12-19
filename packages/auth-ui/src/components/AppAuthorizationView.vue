@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { getSession } from '../lib/auth-client';
+import { getSession, signIn, signOut, signUp } from '../lib/auth-client';
 import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, type AuthBrandConfig } from '../lib/brand';
-import { fetchBoundedJson } from '../lib/bounded-json';
+import { fetchBoundedJson, sanitizeUiErrorMessage } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
 import { authLocale, t } from '../lib/i18n';
 import {
@@ -24,10 +24,27 @@ const error = ref(false);
 const unconfirmed = ref(false);
 const visitor = ref<string | null>(null);
 const account = ref('');
+const displayName = ref('');
+const authTab = ref<'login' | 'register'>('login');
+const email = ref('');
+const password = ref('');
+const name = ref('');
+const authErrorMessage = ref('');
 const oauthQuery = window.location.search.slice(1);
-const loginPath = computed(() =>
-  context.value ? `/auth/?redirect=${encodeURIComponent(context.value.authorizePath)}` : '/auth/',
+const selectAccountPrompt = new URLSearchParams(oauthQuery).get('prompt') === 'select_account';
+
+const brandInitial = computed(() => brand.value.name.trim().slice(0, 1).toUpperCase() || 'A');
+const accountInitial = computed(
+  () => (displayName.value || account.value || brand.value.name).trim().slice(0, 1).toUpperCase() || 'U',
 );
+const appHostLabel = computed(() => {
+  if (!context.value) return '';
+  try {
+    return new URL(context.value.appOrigin).host;
+  } catch {
+    return context.value.appOrigin;
+  }
+});
 
 watch(
   [brand, authLocale],
@@ -60,7 +77,8 @@ onMounted(async () => {
     context.value = loaded;
     visitor.value = user && !('isAnonymous' in user && user.isAnonymous === true) ? user.id : null;
     account.value = visitor.value ? user?.email ?? '' : '';
-    if (!consent.value && visitor.value) {
+    displayName.value = visitor.value ? user?.name ?? '' : '';
+    if (!consent.value && visitor.value && !selectAccountPrompt) {
       navigateToTarget(loaded.authorizePath);
       return;
     }
@@ -71,8 +89,60 @@ onMounted(async () => {
   }
 });
 
+async function submitInlineAuth() {
+  if (busy.value || !context.value) return;
+  busy.value = true;
+  authErrorMessage.value = '';
+  try {
+    if (authTab.value === 'register') {
+      const res = await signUp.email({
+        email: email.value.trim(),
+        password: password.value,
+        name: name.value.trim() || email.value.trim().split('@')[0] || 'User',
+      });
+      if (res.error) {
+        authErrorMessage.value = sanitizeUiErrorMessage(res.error, t('auth.registerFailed'));
+        return;
+      }
+    } else {
+      const res = await signIn.email({
+        email: email.value.trim(),
+        password: password.value,
+      });
+      if (res.error) {
+        authErrorMessage.value = sanitizeUiErrorMessage(res.error, t('auth.signInFailed'));
+        return;
+      }
+    }
+    navigateToTarget(context.value.authorizePath);
+  } catch {
+    authErrorMessage.value = t('auth.requestFailed');
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function switchAccount() {
+  if (busy.value) return;
+  busy.value = true;
+  authErrorMessage.value = '';
+  try {
+    await signOut();
+  } catch {
+  } finally {
+    visitor.value = null;
+    account.value = '';
+    displayName.value = '';
+    busy.value = false;
+  }
+}
+
 async function decide(accept: boolean) {
   if (busy.value || !context.value || !visitor.value) return;
+  if (!consent.value && accept) {
+    navigateToTarget(context.value.authorizePath);
+    return;
+  }
   busy.value = true;
   error.value = false;
   try {
@@ -96,23 +166,131 @@ async function decide(accept: boolean) {
 <template>
   <main class="domon-auth-shell">
     <section class="domon-auth-card" aria-labelledby="app-auth-title">
-      <h1 id="app-auth-title">{{ t('appAuth.title') }}</h1>
+      <div class="domon-auth-brand-row">
+        <span class="domon-auth-brand-mark" aria-hidden="true">{{ brandInitial }}</span>
+        <div class="domon-auth-brand-text">
+          <h1 id="app-auth-title">{{ brand.name }}</h1>
+          <span class="domon-auth-subtitle">{{ brand.subtitle }}</span>
+        </div>
+      </div>
+
       <p v-if="loading" role="status">{{ t('appAuth.loading') }}</p>
       <template v-else>
         <p v-if="error" class="domon-auth-error" role="alert">
           {{ unconfirmed ? t('appAuth.unableConfirm') : t('appAuth.invalidRequest') }}
         </p>
         <template v-if="context">
-          <p data-testid="app-domain">{{ context.appOrigin }}</p>
-          <p v-if="account">{{ t('appAuth.signedInAs', { account }) }}</p>
-          <p>{{ t('appAuth.scopeNotice') }}</p>
-          <div v-if="consent && visitor && !unconfirmed" class="domon-auth-actions">
-            <button type="button" :disabled="busy" data-testid="deny" @click="decide(false)">{{ t('appAuth.deny') }}</button>
-            <button type="button" :disabled="busy" data-testid="approve" @click="decide(true)">{{ t('appAuth.allow') }}</button>
-          </div>
-          <a v-else-if="!visitor" :href="loginPath" data-testid="app-sign-in">{{ t('appAuth.signInContinue') }}</a>
+          <span class="domon-auth-app-pill" data-testid="app-domain">
+            {{ t('appAuth.continueToApp', { app: appHostLabel }) }}
+          </span>
+
+          <template v-if="visitor && !unconfirmed">
+            <div class="domon-auth-account-card">
+              <span class="domon-auth-avatar" aria-hidden="true">{{ accountInitial }}</span>
+              <div class="domon-auth-account-info">
+                <span v-if="displayName" class="domon-auth-account-name">{{ displayName }}</span>
+                <span class="domon-auth-account-email">{{ account }}</span>
+              </div>
+            </div>
+            <p class="domon-auth-subtitle">{{ t('appAuth.scopeNotice') }}</p>
+            <div class="domon-auth-actions">
+              <button
+                type="button"
+                class="domon-auth-submit"
+                :disabled="busy"
+                data-testid="approve"
+                @click="decide(true)"
+              >
+                {{ t('appAuth.continueAs', { account: account || displayName }) }}
+              </button>
+              <button
+                type="button"
+                class="domon-auth-secondary-btn"
+                :disabled="busy"
+                data-testid="switch-account"
+                @click="switchAccount"
+              >
+                {{ t('appAuth.useAnotherAccount') }}
+              </button>
+              <button
+                v-if="consent"
+                type="button"
+                class="domon-auth-secondary-btn"
+                :disabled="busy"
+                data-testid="deny"
+                @click="decide(false)"
+              >
+                {{ t('appAuth.deny') }}
+              </button>
+            </div>
+          </template>
+
+          <template v-else-if="!visitor">
+            <p class="domon-auth-subtitle">
+              {{ t('appAuth.signInSubtitle', { brand: brand.name, app: appHostLabel }) }}
+            </p>
+            <div class="domon-auth-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="authTab === 'login'"
+                @click="authTab = 'login'"
+              >
+                {{ t('auth.signInTab') }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="authTab === 'register'"
+                @click="authTab = 'register'"
+              >
+                {{ t('auth.registerTab') }}
+              </button>
+            </div>
+            <form class="domon-auth-form" @submit.prevent="submitInlineAuth">
+              <p v-if="authErrorMessage" class="domon-auth-error" role="alert">{{ authErrorMessage }}</p>
+              <label v-if="authTab === 'register'" class="domon-auth-field">
+                <span>{{ t('auth.displayName') }}</span>
+                <input v-model="name" type="text" autocomplete="name" maxlength="80" />
+              </label>
+              <label class="domon-auth-field">
+                <span>{{ t('auth.email') }}</span>
+                <input
+                  v-model="email"
+                  type="email"
+                  required
+                  autocomplete="email"
+                  :aria-invalid="authErrorMessage !== '' ? true : undefined"
+                />
+              </label>
+              <label class="domon-auth-field">
+                <span>{{ t('auth.password') }}</span>
+                <input
+                  v-model="password"
+                  type="password"
+                  required
+                  :autocomplete="authTab === 'register' ? 'new-password' : 'current-password'"
+                  minlength="8"
+                  :aria-invalid="authErrorMessage !== '' ? true : undefined"
+                />
+              </label>
+              <button
+                type="submit"
+                class="domon-auth-submit"
+                :disabled="busy"
+                :aria-busy="busy"
+                data-testid="app-sign-in"
+              >
+                {{ authTab === 'register' ? t('auth.createAccount') : t('auth.signInButton') }}
+              </button>
+              <div v-if="authTab === 'login'" class="domon-auth-actions">
+                <router-link :to="localizedBrandLegalUrl('/recovery', authLocale)">{{ t('auth.forgotPassword') }}</router-link>
+              </div>
+            </form>
+          </template>
         </template>
       </template>
+
       <a :href="localizedBrandLegalUrl('/auth/apps', authLocale)">{{ t('appAuth.manageConnected') }}</a>
       <nav class="domon-auth-legal" :aria-label="t('auth.legalNavLabel')">
         <a :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)">{{ t('auth.termsLink') }}</a>

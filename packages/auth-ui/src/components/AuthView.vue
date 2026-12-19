@@ -97,27 +97,31 @@ async function submit() {
 <template>
   <main class="domon-auth-shell">
     <section class="domon-auth-card" aria-labelledby="domon-auth-title">
-      <header class="domon-auth-header">
-        <h1 id="domon-auth-title">{{ brand.name }}</h1>
-        <div class="domon-auth-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="tab === 'login'"
-            @click="tab = 'login'"
-          >
-            {{ t('auth.signInTab') }}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="tab === 'register'"
-            @click="tab = 'register'"
-          >
-            {{ t('auth.registerTab') }}
-          </button>
+      <div class="domon-auth-brand-row">
+        <span class="domon-auth-brand-mark" aria-hidden="true">{{ brand.name.trim().slice(0, 1).toUpperCase() || 'A' }}</span>
+        <div class="domon-auth-brand-text">
+          <h1 id="domon-auth-title">{{ brand.name }}</h1>
+          <span class="domon-auth-subtitle">{{ brand.subtitle }}</span>
         </div>
-      </header>
+      </div>
+      <div class="domon-auth-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'login'"
+          @click="tab = 'login'"
+        >
+          {{ t('auth.signInTab') }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'register'"
+          @click="tab = 'register'"
+        >
+          {{ t('auth.registerTab') }}
+        </button>
+      </div>
 
       <p v-if="checkingSession" role="status">{{ t('auth.checkingSession') }}</p>
       <form v-else class="domon-auth-form" @submit.prevent="submit">

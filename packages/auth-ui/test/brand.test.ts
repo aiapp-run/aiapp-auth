@@ -78,6 +78,12 @@ test('auth-ui index/dist and auth views include styled .domon-auth-legal footer 
   assert.match(recoverySrc, /:to="localizedBrandLegalUrl\('\/login', authLocale\)"/);
   const appAuthSrc = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', 'AppAuthorizationView.vue'), 'utf8');
   assert.match(appAuthSrc, /:href="localizedBrandLegalUrl\('\/auth\/apps', authLocale\)"/);
+  assert.match(appAuthSrc, /domon-auth-brand-row/);
+  assert.match(appAuthSrc, /domon-auth-account-card/);
+  assert.match(appAuthSrc, /signIn\.email/);
+  assert.match(appAuthSrc, /useAnotherAccount/);
+  assert.match(indexHtml, /\.domon-auth-account-card\s*\{/);
+  assert.match(distHtml, /\.domon-auth-account-card\s*\{/);
 });
 
 test('localizedBrandLegalUrl preserves ?lang=zh-CN for same-origin legal links only', () => {

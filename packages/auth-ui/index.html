@@ -7,53 +7,53 @@
     <style>
       :root, :root[data-theme="light"] {
         color-scheme: light;
-        --color-bg: #F9F3DE;
-        --color-surface: #FFFCF1;
-        --color-heading: #0F172A;
-        --color-text: #263247;
-        --color-muted: #5B6470;
-        --color-link: #355A85;
-        --color-primary: #243B5A;
-        --color-on-primary: #FFFCF3;
-        --color-highlight: #F3E6B3;
-        --color-on-highlight: #263247;
-        --color-divider: #E3DBC8;
-        --color-control-border: #817C70;
-        --color-focus: #355A85;
+        --color-bg: #f8fafc;
+        --color-surface: #ffffff;
+        --color-heading: #0f172a;
+        --color-text: #1e293b;
+        --color-muted: #64748b;
+        --color-link: #2563eb;
+        --color-primary: #2563eb;
+        --color-on-primary: #ffffff;
+        --color-highlight: #eff6ff;
+        --color-on-highlight: #1d4ed8;
+        --color-divider: #e2e8f0;
+        --color-control-border: #cbd5e1;
+        --color-focus: #2563eb;
       }
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme]) {
           color-scheme: dark;
-          --color-bg: #0F172A;
-          --color-surface: #182236;
-          --color-heading: #DCE3EF;
-          --color-text: #DCE3EF;
-          --color-muted: #A5B1C4;
-          --color-link: #7AA2F7;
-          --color-primary: #7AA2F7;
-          --color-on-primary: #FFFFFF;
-          --color-highlight: #302E24;
-          --color-on-highlight: #E8D29A;
-          --color-divider: #334155;
-          --color-control-border: #64748B;
-          --color-focus: #7AA2F7;
+          --color-bg: #0b1120;
+          --color-surface: #111827;
+          --color-heading: #f1f5f9;
+          --color-text: #e2e8f0;
+          --color-muted: #94a3b8;
+          --color-link: #60a5fa;
+          --color-primary: #3b82f6;
+          --color-on-primary: #ffffff;
+          --color-highlight: #1e293b;
+          --color-on-highlight: #93c5fd;
+          --color-divider: #1e293b;
+          --color-control-border: #334155;
+          --color-focus: #60a5fa;
         }
       }
       :root[data-theme="dark"] {
         color-scheme: dark;
-        --color-bg: #0F172A;
-        --color-surface: #182236;
-        --color-heading: #DCE3EF;
-        --color-text: #DCE3EF;
-        --color-muted: #A5B1C4;
-        --color-link: #7AA2F7;
-        --color-primary: #7AA2F7;
-        --color-on-primary: #FFFFFF;
-        --color-highlight: #302E24;
-        --color-on-highlight: #E8D29A;
-        --color-divider: #334155;
-        --color-control-border: #64748B;
-        --color-focus: #7AA2F7;
+        --color-bg: #0b1120;
+        --color-surface: #111827;
+        --color-heading: #f1f5f9;
+        --color-text: #e2e8f0;
+        --color-muted: #94a3b8;
+        --color-link: #60a5fa;
+        --color-primary: #3b82f6;
+        --color-on-primary: #ffffff;
+        --color-highlight: #1e293b;
+        --color-on-highlight: #93c5fd;
+        --color-divider: #1e293b;
+        --color-control-border: #334155;
+        --color-focus: #60a5fa;
       }
       body {
         margin: 0;
@@ -95,7 +95,15 @@
         gap: 12px;
         flex-wrap: wrap;
       }
-      .domon-auth-tabs,
+      .domon-auth-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        background: var(--color-bg);
+        padding: 4px;
+        border-radius: 10px;
+        border: 1px solid var(--color-divider);
+      }
       .domon-auth-actions {
         display: flex;
         gap: 8px;
@@ -103,23 +111,107 @@
       }
       .domon-auth-tabs button,
       .domon-auth-actions button,
+      .domon-auth-secondary-btn,
       .domon-auth-submit {
         border-radius: 8px;
-        padding: 8px 14px;
+        padding: 9px 14px;
         font: inherit;
         cursor: pointer;
       }
-      .domon-auth-tabs button,
-      .domon-auth-actions button {
+      .domon-auth-tabs button {
+        background: transparent;
+        color: var(--color-muted);
+        border: 1px solid transparent;
+        padding: 7px 12px;
+        font-size: 0.9rem;
+      }
+      .domon-auth-actions button,
+      .domon-auth-secondary-btn {
         background: transparent;
         color: var(--color-text);
         border: 1px solid var(--color-control-border);
       }
       .domon-auth-tabs button[aria-selected="true"] {
+        background: var(--color-surface);
+        color: var(--color-heading);
+        border-color: var(--color-divider);
+        font-weight: 600;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+      }
+      .domon-auth-brand-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .domon-auth-brand-mark {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+        font-size: 1rem;
+        flex: 0 0 36px;
+      }
+      .domon-auth-brand-text {
+        display: grid;
+        gap: 2px;
+        min-width: 0;
+      }
+      .domon-auth-subtitle {
+        font-size: 0.84rem;
+        color: var(--color-muted);
+      }
+      .domon-auth-app-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.82rem;
+        padding: 4px 10px;
+        border-radius: 999px;
         background: var(--color-highlight);
         color: var(--color-on-highlight);
-        border-color: transparent;
+        font-weight: 500;
+        justify-self: start;
+      }
+      .domon-auth-account-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--color-divider);
+        background: var(--color-bg);
+      }
+      .domon-auth-avatar {
+        width: 36px;
+        height: 36px;
+        border-radius: 999px;
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+        font-size: 0.95rem;
+        flex: 0 0 36px;
+      }
+      .domon-auth-account-info {
+        display: grid;
+        gap: 1px;
+        min-width: 0;
+      }
+      .domon-auth-account-name {
         font-weight: 600;
+        color: var(--color-heading);
+        font-size: 0.95rem;
+      }
+      .domon-auth-account-email {
+        font-size: 0.84rem;
+        color: var(--color-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .domon-auth-form {
         display: grid;
