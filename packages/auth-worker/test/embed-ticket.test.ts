@@ -441,4 +441,92 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
     expect(r1.status).toBe(500);
     expect(pragmaCalls).toBe(2);
   });
+
+  it('rejects access tokens of disabled OAuth clients and non-JSON content types on /api/auth/embed-ticket', async () => {
+    const db = getDb(workerEnv);
+    const now = new Date();
+    const userId = `u-dis-${crypto.randomUUID().slice(0, 8)}`;
+    const clientId = `cl-dis-${crypto.randomUUID().slice(0, 8)}`;
+    const rawAccess = `atk-disabled-${crypto.randomUUID()}`;
+    const hashedAccess = await sha256Base64Url(rawAccess);
+
+    await db.insert(users).values({
+      id: userId,
+      name: 'Disabled Client User',
+      email: `${userId}@domon.test`,
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(appOauthClients).values({
+      id: `id-${clientId}`,
+      clientId,
+      clientSecret: await symmetricEncrypt({ key: workerEnv.BETTER_AUTH_SECRET, data: 'sec-123' }),
+      name: 'Disabled Client',
+      redirectUris: JSON.stringify(['https://app.test/cb']),
+      type: 'confidential',
+      disabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(appOauthAccessTokens).values({
+      id: `tok-${crypto.randomUUID()}`,
+      token: hashedAccess,
+      clientId,
+      userId,
+      scopes: JSON.stringify(['profile']),
+      expiresAt: new Date(Date.now() + 300_000),
+      createdAt: now,
+    });
+
+    const app = createDomonAuthApp();
+    const envWithSecret: DomonAuthBindings = {
+      ...workerEnv,
+      EMBED_TICKET_REDEEM_SECRET: REDEEM_SECRET,
+    };
+
+    const disabledRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rawAccess}` },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(disabledRes.status).toBe(401);
+
+    const enabledClientId = `cl-en-${crypto.randomUUID().slice(0, 8)}`;
+    const rawEnabledAccess = `atk-enabled-${crypto.randomUUID()}`;
+    await db.insert(appOauthClients).values({
+      id: `id-${enabledClientId}`,
+      clientId: enabledClientId,
+      clientSecret: await symmetricEncrypt({ key: workerEnv.BETTER_AUTH_SECRET, data: 'sec-456' }),
+      name: 'Enabled Client',
+      redirectUris: JSON.stringify(['https://app.test/cb']),
+      type: 'confidential',
+      disabled: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(appOauthAccessTokens).values({
+      id: `tok-${crypto.randomUUID()}`,
+      token: await sha256Base64Url(rawEnabledAccess),
+      clientId: enabledClientId,
+      userId,
+      scopes: JSON.stringify(['profile']),
+      expiresAt: new Date(Date.now() + 300_000),
+      createdAt: now,
+    });
+
+    const badCtRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rawEnabledAccess}`, 'Content-Type': 'text/plain' },
+        body: 'audience=evil',
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(badCtRes.status).toBe(415);
+  });
 });

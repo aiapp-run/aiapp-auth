@@ -280,6 +280,7 @@ async function resolveOAuthAccessTokenUserId(
   const row = await getDb(c.env)
     .select({ userId: appOauthAccessTokens.userId })
     .from(appOauthAccessTokens)
+    .innerJoin(appOauthClients, eq(appOauthClients.clientId, appOauthAccessTokens.clientId))
     .where(
       and(
         or(
@@ -289,6 +290,7 @@ async function resolveOAuthAccessTokenUserId(
         ),
         isNull(appOauthAccessTokens.revoked),
         gt(appOauthAccessTokens.expiresAt, new Date()),
+        or(isNull(appOauthClients.disabled), eq(appOauthClients.disabled, false)),
       ),
     )
     .get();
@@ -404,6 +406,9 @@ productAuthRouter.post(
 
     let audience: string | null = null;
     const rawType = c.req.header('content-type');
+    if (rawType !== undefined && !isJsonContentType(rawType)) {
+      return jsonNoStoreResponse({ ok: false, error: 'UNSUPPORTED_MEDIA_TYPE' }, 415);
+    }
     if (rawType !== undefined && isJsonContentType(rawType)) {
       const parsedIssueBody = await readBoundedJsonResponse(c.req.raw, 4096, 16, true);
       if (!parsedIssueBody.ok) {
