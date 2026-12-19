@@ -64,7 +64,7 @@ test('auth-ui index/dist and auth views include styled .domon-auth-legal footer 
   assert.match(indexHtml, /\.domon-auth-legal\s*\{/);
   assert.match(distHtml, /\.domon-auth-legal\s*\{/);
 
-  for (const viewFile of ['AuthView.vue', 'AppAuthorizationView.vue', 'RecoveryView.vue']) {
+  for (const viewFile of ['AuthView.vue', 'AppAuthorizationView.vue', 'RecoveryView.vue', 'AppConnectionsView.vue']) {
     const src = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', viewFile), 'utf8');
     assert.match(src, /class="domon-auth-legal"/, `${viewFile} missing .domon-auth-legal`);
     assert.match(src, /brand\.termsUrl \?\? '\/terms'/, `${viewFile} missing termsUrl link`);

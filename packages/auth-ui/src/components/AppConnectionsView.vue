@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
+import { DEFAULT_AUTH_BRAND, fetchAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import {
   parseAccountPanel,
   parseAiPolicy,
@@ -41,6 +42,11 @@ const revokeStatus = ref('');
 const revokeError = ref('');
 const activePanel = ref<AccountPanel>('connections');
 const aiPolicy = ref<AiPolicySummary | null>(null);
+const brand = ref<AuthBrandConfig>(DEFAULT_AUTH_BRAND);
+let cancelled = false;
+onUnmounted(() => {
+  cancelled = true;
+});
 
 function isAuthorizationItem(value: unknown): value is AuthorizationItem {
   if (!isSafeObjectRecord(value)) return false;
@@ -215,7 +221,14 @@ async function signOutAllSessions() {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  void fetchAuthBrand().then((loaded) => {
+    if (cancelled) return;
+    brand.value = loaded;
+    document.documentElement.style.setProperty('--color-primary', loaded.accentColor);
+  });
+  void load();
+});
 </script>
 
 <template>
@@ -278,6 +291,10 @@ onMounted(load);
         <p v-if="revokeStatus" role="status">{{ revokeStatus }}</p>
         <p v-else-if="revokeError" role="alert">{{ revokeError }}</p>
       </div>
+      <nav class="domon-auth-legal" aria-label="Legal">
+        <a :href="brand.termsUrl ?? '/terms'">{{ t('auth.termsLink') }}</a>
+        <a :href="brand.privacyUrl ?? '/privacy'">{{ t('auth.privacyLink') }}</a>
+      </nav>
     </section>
   </main>
 </template>
