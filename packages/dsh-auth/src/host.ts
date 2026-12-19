@@ -53,7 +53,10 @@ export interface AiappAuthHostContext {
       readonly name: string;
       readonly description: string;
       readonly parameters: Readonly<Record<string, unknown>>;
-      readonly output: { readonly type: 'json' };
+      readonly output: {
+        readonly schema: Readonly<Record<string, unknown>>;
+        render(args: unknown, value: unknown): readonly { readonly type: 'text'; readonly text: string }[];
+      };
       readonly execute: (input: unknown) => Promise<unknown>;
     }): () => void;
   };
@@ -393,7 +396,10 @@ export function apply(ctx: AiappAuthHostContext, config: AiappAuthPluginConfig =
     name: '@aiapp-run/dsh-auth:status',
     description: 'Return current AI App authentication status (mode, authOrigin, grantedScopes).',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
-    output: { type: 'json' },
+    output: {
+      schema: { type: 'object' },
+      render: (_args: unknown, value: unknown) => [{ type: 'text', text: JSON.stringify(value) }],
+    },
     execute: async () => service.getStatus(),
   });
 

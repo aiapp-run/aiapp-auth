@@ -369,7 +369,10 @@ function apply(ctx, config = {}) {
     name: "@aiapp-run/dsh-auth:status",
     description: "Return current AI App authentication status (mode, authOrigin, grantedScopes).",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    output: { type: "json" },
+    output: {
+      schema: { type: "object" },
+      render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
+    },
     execute: async () => service.getStatus()
   });
   return () => {
