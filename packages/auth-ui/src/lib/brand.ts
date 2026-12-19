@@ -81,3 +81,17 @@ export async function fetchAuthBrand(fetchImpl: typeof fetch = globalThis.fetch)
     return DEFAULT_AUTH_BRAND;
   }
 }
+
+export function localizedBrandLegalUrl(rawUrl: string, locale: string): string {
+  if (locale !== 'zh-CN' || !rawUrl.startsWith('/') || rawUrl.startsWith('//')) {
+    return rawUrl;
+  }
+  const hashIdx = rawUrl.indexOf('#');
+  const base = hashIdx === -1 ? rawUrl : rawUrl.slice(0, hashIdx);
+  const hash = hashIdx === -1 ? '' : rawUrl.slice(hashIdx);
+  if (/(?:^|[?&])lang=/.test(base)) {
+    return rawUrl;
+  }
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}lang=zh-CN${hash}`;
+}

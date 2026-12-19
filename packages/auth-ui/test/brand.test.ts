@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand, parseAuthBrandPayload } from '../src/lib/brand.ts';
+import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, parseAuthBrandPayload } from '../src/lib/brand.ts';
 
 const AUTH_UI_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -70,4 +70,16 @@ test('auth-ui index/dist and auth views include styled .domon-auth-legal footer 
     assert.match(src, /brand\.termsUrl \?\? '\/terms'/, `${viewFile} missing termsUrl link`);
     assert.match(src, /brand\.privacyUrl \?\? '\/privacy'/, `${viewFile} missing privacyUrl link`);
   }
+
+  const authViewSrc = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', 'AuthView.vue'), 'utf8');
+  assert.match(authViewSrc, /:autocomplete="tab === 'register' \? 'new-password' : 'current-password'"/);
+});
+
+test('localizedBrandLegalUrl preserves ?lang=zh-CN for same-origin legal links only', () => {
+  assert.equal(localizedBrandLegalUrl('/terms', 'zh-CN'), '/terms?lang=zh-CN');
+  assert.equal(localizedBrandLegalUrl('/terms#sec-1', 'zh-CN'), '/terms?lang=zh-CN#sec-1');
+  assert.equal(localizedBrandLegalUrl('/terms?foo=1', 'zh-CN'), '/terms?foo=1&lang=zh-CN');
+  assert.equal(localizedBrandLegalUrl('/terms?lang=en', 'zh-CN'), '/terms?lang=en');
+  assert.equal(localizedBrandLegalUrl('/terms', 'en'), '/terms');
+  assert.equal(localizedBrandLegalUrl('https://domon.ai/privacy', 'zh-CN'), 'https://domon.ai/privacy');
 });

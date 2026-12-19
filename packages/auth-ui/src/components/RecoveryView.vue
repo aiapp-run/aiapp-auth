@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand, type AuthBrandConfig } from '../lib/brand';
+import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, type AuthBrandConfig } from '../lib/brand';
 import { authLocale, t } from '../lib/i18n';
 import {
   parseRecoveryArrival,
@@ -216,8 +216,8 @@ function switchToRequestMode() {
         </form>
       </template>
       <nav class="domon-auth-legal" aria-label="Legal">
-        <a :href="brand.termsUrl ?? '/terms'">{{ t('auth.termsLink') }}</a>
-        <a :href="brand.privacyUrl ?? '/privacy'">{{ t('auth.privacyLink') }}</a>
+        <a :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)">{{ t('auth.termsLink') }}</a>
+        <a :href="localizedBrandLegalUrl(brand.privacyUrl ?? '/privacy', authLocale)">{{ t('auth.privacyLink') }}</a>
       </nav>
     </section>
   </main>

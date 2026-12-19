@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession } from '../lib/auth-client';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand, type AuthBrandConfig } from '../lib/brand';
+import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, type AuthBrandConfig } from '../lib/brand';
 import { fetchBoundedJson } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
 import { authLocale, t } from '../lib/i18n';
@@ -115,8 +115,8 @@ async function decide(accept: boolean) {
       </template>
       <a href="/auth/apps">{{ t('appAuth.manageConnected') }}</a>
       <nav class="domon-auth-legal" aria-label="Legal">
-        <a :href="brand.termsUrl ?? '/terms'">{{ t('auth.termsLink') }}</a>
-        <a :href="brand.privacyUrl ?? '/privacy'">{{ t('auth.privacyLink') }}</a>
+        <a :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)">{{ t('auth.termsLink') }}</a>
+        <a :href="localizedBrandLegalUrl(brand.privacyUrl ?? '/privacy', authLocale)">{{ t('auth.privacyLink') }}</a>
       </nav>
     </section>
   </main>

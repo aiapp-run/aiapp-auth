@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession, signIn, signUp } from '../lib/auth-client';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand, type AuthBrandConfig } from '../lib/brand';
+import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, type AuthBrandConfig } from '../lib/brand';
 import { sanitizeUiErrorMessage } from '../lib/bounded-json';
 import { authLocale, t } from '../lib/i18n';
 import { entryRedirectTarget, navigateToTarget, redirectFromLocation } from '../lib/redirect';
@@ -142,7 +142,7 @@ async function submit() {
             v-model="password"
             type="password"
             required
-            autocomplete="current-password"
+            :autocomplete="tab === 'register' ? 'new-password' : 'current-password'"
             minlength="8"
             :aria-invalid="errorMessage !== '' ? true : undefined"
           />
@@ -155,8 +155,8 @@ async function submit() {
         </div>
       </form>
       <nav class="domon-auth-legal" aria-label="Legal">
-        <a :href="brand.termsUrl ?? '/terms'">{{ t('auth.termsLink') }}</a>
-        <a :href="brand.privacyUrl ?? '/privacy'">{{ t('auth.privacyLink') }}</a>
+        <a :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)">{{ t('auth.termsLink') }}</a>
+        <a :href="localizedBrandLegalUrl(brand.privacyUrl ?? '/privacy', authLocale)">{{ t('auth.privacyLink') }}</a>
       </nav>
     </section>
   </main>
