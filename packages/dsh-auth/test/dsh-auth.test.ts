@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { apply, createAiappAuthService, AIAPP_AUTH_SERVICE_KEY, resolveEffectiveAuthMode } from '../src/host.ts';
 
 test('@aiapp-run/dsh-auth completes OAuth2 PKCE S256 login, mints downscoped service tokens without leaking refresh token, and revokes on logout', async () => {
@@ -158,4 +161,62 @@ test('@aiapp-run/dsh-auth apply() provides aiappAuth service and registers statu
   assert.equal(resolveEffectiveAuthMode('auto', 'https://auth.example', 'http://127.0.0.1:4321'), 'oauth-pkce');
   assert.equal(resolveEffectiveAuthMode(undefined, 'https://auth.example', undefined), 'oauth-pkce');
   dispose();
+});
+
+test('@aiapp-run/dsh-auth client bundle loads via __ModuleLoader__ and registers sidebar.footer.action SSO slot', () => {
+  const testDir = dirname(fileURLToPath(import.meta.url));
+  const clientCode = readFileSync(join(testDir, '..', 'lib', 'client.js'), 'utf8');
+  let loadedId = '';
+  let loadedExports: { apply?: (ctx: unknown) => void; DshSsoSidebarFooterAction?: unknown } = {};
+  const fakeWindow = {
+    __ModuleLoader__: {
+      load(spec: { id: string; factory: (req: (id: string) => unknown) => Record<string, unknown> }) {
+        loadedId = spec.id;
+        loadedExports = spec.factory((id) => {
+          if (id === 'react') {
+            return { createElement: () => ({}), useState: () => [{}, () => {}], useEffect: () => {} };
+          }
+          throw new Error(`Unexpected require(${id})`);
+        }) as typeof loadedExports;
+      },
+    },
+  };
+  const runBundle = new Function('window', clientCode) as (w: typeof fakeWindow) => void;
+  runBundle(fakeWindow);
+
+  assert.equal(loadedId, '@aiapp-run/dsh-auth');
+  assert.equal(typeof loadedExports.apply, 'function');
+
+  const injected: Array<{ slotName: string; factory: () => unknown }> = [];
+  const registered: Array<{ meta: Record<string, unknown>; component: unknown }> = [];
+  let disposed = false;
+  let effectCleanup: (() => void) | void;
+
+  loadedExports.apply!({
+    effect(fn: () => (() => void) | void) {
+      effectCleanup = fn();
+    },
+    slots: {
+      inject(slotName: string, factory: () => unknown) {
+        injected.push({ slotName, factory });
+        return () => {
+          disposed = true;
+        };
+      },
+      register(meta: Record<string, unknown>, component: unknown) {
+        registered.push({ meta, component });
+        return { meta, component };
+      },
+    },
+  });
+
+  assert.equal(injected.length, 1);
+  assert.equal(injected[0]?.slotName, 'sidebar.footer.action');
+  injected[0]?.factory();
+  assert.equal(registered.length, 1);
+  assert.equal(registered[0]?.meta.name, 'sidebar.footer.action');
+  assert.equal(registered[0]?.meta.id, 'aiapp-dsh-auth-sso');
+  assert.equal(registered[0]?.component, loadedExports.DshSsoSidebarFooterAction);
+  if (typeof effectCleanup === 'function') effectCleanup();
+  assert.equal(disposed, true);
 });
