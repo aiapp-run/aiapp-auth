@@ -1,2 +1,3 @@
 - insert:
-    id: @aiapp-run/dsh-auth
+    - id: dsh-auth
+      name: '@aiapp-run/dsh-auth'
