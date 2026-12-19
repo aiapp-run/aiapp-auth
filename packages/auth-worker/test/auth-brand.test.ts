@@ -107,6 +107,7 @@ describe('GET /api/auth/brand white-label configuration', () => {
       expect(zhHtml).toContain('<html lang="zh-CN">');
       expect(zhHtml).toContain('Acme Identity');
       expect(zhHtml).toContain('href="/auth?lang=zh-CN"');
+      expect(zhHtml).toContain(`href="${path}?lang=en"`);
 
       const enRes = await worker.fetch(
         new Request(`https://auth.example${path}?lang=en`),
@@ -116,7 +117,8 @@ describe('GET /api/auth/brand white-label configuration', () => {
       expect(enRes.status).toBe(200);
       const enHtml = await enRes.text();
       expect(enHtml).toContain('<html lang="en">');
-      expect(enHtml).toContain('href="/auth"');
+      expect(enHtml).toContain('href="/auth?lang=en"');
+      expect(enHtml).toContain(`href="${path}?lang=zh-CN"`);
 
       const postRes = await worker.fetch(
         new Request(`https://auth.example${path}`, { method: 'POST' }),

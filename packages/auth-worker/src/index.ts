@@ -352,6 +352,8 @@ function renderAuthLegalHtml(kind: 'terms' | 'privacy', brandName: string, local
   const otherHref = kind === 'terms' ? `/privacy?lang=${locale}` : `/terms?lang=${locale}`;
   const otherLabel =
     kind === 'terms' ? (isZh ? '隐私政策' : 'Privacy Policy') : isZh ? '服务条款' : 'Terms of Service';
+  const toggleHref = `/${kind}?lang=${isZh ? 'en' : 'zh-CN'}`;
+  const toggleLabel = isZh ? 'English' : '中文';
   return `<!doctype html>
 <html lang="${locale}">
 <head>
@@ -368,7 +370,7 @@ function renderAuthLegalHtml(kind: 'terms' | 'privacy', brandName: string, local
   </style>
 </head>
 <body>
-  <p><a href="${isZh ? '/auth?lang=zh-CN' : '/auth'}">${escapeLegalHtml(backLabel)}</a> · <a href="${escapeLegalHtml(otherHref)}">${escapeLegalHtml(otherLabel)}</a></p>
+  <p><a href="/auth?lang=${locale}">${escapeLegalHtml(backLabel)}</a> · <a href="${escapeLegalHtml(otherHref)}">${escapeLegalHtml(otherLabel)}</a> · <a href="${escapeLegalHtml(toggleHref)}">${escapeLegalHtml(toggleLabel)}</a></p>
   <h1>${heading}</h1>
   <section class="card"><p>${escapeLegalHtml(body)}</p></section>
 </body>
