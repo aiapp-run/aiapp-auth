@@ -215,6 +215,10 @@ function switchToRequestMode() {
           </div>
         </form>
       </template>
+      <nav class="domon-auth-legal" aria-label="Legal">
+        <a :href="brand.termsUrl ?? '/terms'">{{ t('auth.termsLink') }}</a>
+        <a :href="brand.privacyUrl ?? '/privacy'">{{ t('auth.privacyLink') }}</a>
+      </nav>
     </section>
   </main>
 </template>
