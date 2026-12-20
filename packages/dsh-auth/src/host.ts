@@ -87,9 +87,28 @@ const CLIENT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const SERVICE_ALIAS_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SCOPE_RE = /^[a-z0-9][a-z0-9._:-]{0,127}$/i;
 const TOKEN_CACHE_SKEW_MS = 30_000;
+const OAUTH_FETCH_TIMEOUT_MS = 10_000;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function buildTimeoutSignal(timeoutMs: number): AbortSignal | undefined {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(timeoutMs)
+    : undefined;
+}
+
+function isDisallowedRedirectResponse(res: Response): boolean {
+  return String(res.type) === 'opaqueredirect' || (res.status >= 300 && res.status < 400);
+}
+
+function cancelResponseBody(res: Response): void {
+  void res.body?.cancel().catch(() => {});
+}
+
+function isValidOpaqueToken(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 8192 && !/[\s\x00-\x1f\x7f]/.test(value);
 }
 
 function normalizeHttpOrigin(raw: unknown): string {
@@ -230,9 +249,12 @@ export function createAiappAuthService(options: CreateAiappAuthServiceOptions): 
       }
       pendingPkce.delete(input.state);
 
+      const signal = buildTimeoutSignal(OAUTH_FETCH_TIMEOUT_MS);
       const res = await fetchImpl(`${authOrigin}/api/oauth/token`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        redirect: 'manual',
+        ...(signal !== undefined ? { signal } : {}),
         body: new URLSearchParams({
           grant_type: 'authorization_code',
           client_id: clientId,
@@ -241,19 +263,24 @@ export function createAiappAuthService(options: CreateAiappAuthServiceOptions): 
           code_verifier: pending.codeVerifier,
         }).toString(),
       });
+      if (isDisallowedRedirectResponse(res) || !res.ok) {
+        cancelResponseBody(res);
+        throw new AiappAuthError('aiapp_auth_token_exchange_failed', `OAuth token exchange failed (${String(res.status)})`);
+      }
       const bodyResult = await readBoundedJsonResponse(res);
       const parsed: unknown = bodyResult.ok ? bodyResult.value : null;
-      if (!res.ok || !isPlainRecord(parsed) || typeof parsed['access_token'] !== 'string') {
+      if (!isPlainRecord(parsed) || !isValidOpaqueToken(parsed['access_token'])) {
         throw new AiappAuthError('aiapp_auth_token_exchange_failed', `OAuth token exchange failed (${String(res.status)})`);
       }
 
       masterAccessToken = parsed['access_token'];
-      masterRefreshToken = typeof parsed['refresh_token'] === 'string' ? parsed['refresh_token'] : null;
+      masterRefreshToken = isValidOpaqueToken(parsed['refresh_token']) ? parsed['refresh_token'] : null;
       const rawScope = typeof parsed['scope'] === 'string' ? parsed['scope'] : '';
       grantedScopes = rawScope.split(/\s+/).filter((s) => s.length > 0).sort();
-      const expiresIn = typeof parsed['expires_in'] === 'number' && Number.isSafeInteger(parsed['expires_in'])
-        ? parsed['expires_in']
-        : 3600;
+      const expiresIn =
+        typeof parsed['expires_in'] === 'number' && Number.isSafeInteger(parsed['expires_in']) && parsed['expires_in'] > 0
+          ? parsed['expires_in']
+          : 3600;
       masterExpiresAtMs = nowMs() + expiresIn * 1000;
       scopedTokenCache.clear();
 
@@ -294,9 +321,12 @@ export function createAiappAuthService(options: CreateAiappAuthServiceOptions): 
           requestedScopes.some((s, idx) => s !== grantedScopes[idx]));
 
       if (masterRefreshToken !== null && (needsDownscope || masterExpiresAtMs - TOKEN_CACHE_SKEW_MS <= now)) {
+        const signal = buildTimeoutSignal(OAUTH_FETCH_TIMEOUT_MS);
         const res = await fetchImpl(`${authOrigin}/api/oauth/token`, {
           method: 'POST',
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          redirect: 'manual',
+          ...(signal !== undefined ? { signal } : {}),
           body: new URLSearchParams({
             grant_type: 'refresh_token',
             client_id: clientId,
@@ -304,14 +334,19 @@ export function createAiappAuthService(options: CreateAiappAuthServiceOptions): 
             ...(requestedScopes.length > 0 ? { scope: requestedScopes.join(' ') } : {}),
           }).toString(),
         });
-        const bodyResult = await readBoundedJsonResponse(res);
-      const parsed: unknown = bodyResult.ok ? bodyResult.value : null;
-        if (!res.ok || !isPlainRecord(parsed) || typeof parsed['access_token'] !== 'string') {
+        if (isDisallowedRedirectResponse(res) || !res.ok) {
+          cancelResponseBody(res);
           throw new AiappAuthError('aiapp_auth_refresh_failed', `OAuth downscoped token refresh failed (${String(res.status)})`);
         }
-        const expiresIn = typeof parsed['expires_in'] === 'number' && Number.isSafeInteger(parsed['expires_in'])
-          ? parsed['expires_in']
-          : 3600;
+        const bodyResult = await readBoundedJsonResponse(res);
+        const parsed: unknown = bodyResult.ok ? bodyResult.value : null;
+        if (!isPlainRecord(parsed) || !isValidOpaqueToken(parsed['access_token'])) {
+          throw new AiappAuthError('aiapp_auth_refresh_failed', `OAuth downscoped token refresh failed (${String(res.status)})`);
+        }
+        const expiresIn =
+          typeof parsed['expires_in'] === 'number' && Number.isSafeInteger(parsed['expires_in']) && parsed['expires_in'] > 0
+            ? parsed['expires_in']
+            : 3600;
         const token = parsed['access_token'];
         scopedTokenCache.set(cacheKey, { token, expiresAtMs: now + expiresIn * 1000 });
         return { mode: 'bearer', token, scopes: requestedScopes };
@@ -343,11 +378,18 @@ export function createAiappAuthService(options: CreateAiappAuthServiceOptions): 
       scopedTokenCache.clear();
       pendingPkce.clear();
       for (const token of tokensToRevoke) {
+        const signal = buildTimeoutSignal(OAUTH_FETCH_TIMEOUT_MS);
         await fetchImpl(`${authOrigin}/api/oauth/revoke`, {
           method: 'POST',
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          redirect: 'manual',
+          ...(signal !== undefined ? { signal } : {}),
           body: new URLSearchParams({ token, client_id: clientId }).toString(),
-        }).catch(() => {});
+        })
+          .then((res) => {
+            cancelResponseBody(res);
+          })
+          .catch(() => {});
       }
     },
   };

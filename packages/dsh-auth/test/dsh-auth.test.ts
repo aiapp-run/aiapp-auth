@@ -222,4 +222,195 @@ test('@aiapp-run/dsh-auth client bundle loads via __ModuleLoader__ and registers
   assert.ok(clientCode.includes('dsh-sso-legal-links'));
   assert.ok(clientCode.includes('/terms?lang='));
   assert.ok(clientCode.includes('/privacy?lang='));
+  assert.ok(clientCode.includes('redirect: "manual"') || clientCode.includes("redirect: 'manual'"));
+  assert.ok(clientCode.includes('cache: "no-store"') || clientCode.includes("cache: 'no-store'"));
+});
+
+test('@aiapp-run/dsh-auth host OAuth requests enforce redirect:manual, timeout signal, body cancellation, and token/expires_in guards', async () => {
+  const oauthOrigin = 'https://auth.example';
+  const fetchCalls: Array<{ url: string; redirect: string | undefined; hasSignal: boolean }> = [];
+  let tokenBehavior: 'ok-zero-expiry' | 'ok-with-refresh' | 'redirect' | 'bad-token' = 'ok-zero-expiry';
+  let refreshBehavior: 'ok' | 'redirect' | 'bad-token' = 'ok';
+  let canceledBodies = 0;
+
+  const trackBodyCancel = (bodyText: string): Response => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(bodyText));
+        controller.close();
+      },
+      cancel() {
+        canceledBodies += 1;
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const makeRedirectResponse = (status = 307): Response => {
+    const res = trackBodyCancel('redirect-body');
+    return new Response(res.body, { status, headers: { location: 'https://evil.example/steal' } });
+  };
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    fetchCalls.push({
+      url: url.pathname,
+      redirect: init?.redirect,
+      hasSignal: init?.signal !== undefined && init?.signal !== null,
+    });
+    if (url.pathname === '/api/oauth/token') {
+      const params = new URLSearchParams(String(init?.body ?? ''));
+      const grantType = params.get('grant_type');
+      if (grantType === 'authorization_code') {
+        if (tokenBehavior === 'redirect') return makeRedirectResponse(307);
+        if (tokenBehavior === 'bad-token') {
+          return Response.json({ access_token: 'bad token\n', expires_in: 3600 });
+        }
+        if (tokenBehavior === 'ok-zero-expiry') {
+          return Response.json({
+            access_token: 'dmo_at_valid_1',
+            refresh_token: 'bad refresh\t',
+            expires_in: 0,
+            scope: 'service:comfyui:read service:comfyui:run',
+          });
+        }
+        return Response.json({
+          access_token: 'dmo_at_valid_2',
+          refresh_token: 'dmo_rt_valid_2',
+          expires_in: 1200,
+          scope: 'service:comfyui:read service:comfyui:run',
+        });
+      }
+      if (grantType === 'refresh_token') {
+        if (refreshBehavior === 'redirect') return makeRedirectResponse(302);
+        if (refreshBehavior === 'bad-token') {
+          return Response.json({ access_token: '  ', expires_in: 600 });
+        }
+        return Response.json({
+          access_token: 'dmo_at_refreshed',
+          expires_in: -10,
+        });
+      }
+    }
+    if (url.pathname === '/api/oauth/revoke') {
+      return trackBodyCancel('{"ok":true}');
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  let fixedNow = 1_000_000;
+  const authService = createAiappAuthService({
+    authOrigin: oauthOrigin,
+    clientId: 'dsh-auth',
+    redirectUri: 'http://127.0.0.1:4321/cb',
+    mode: 'oauth-pkce',
+    fetchImpl: mockFetch,
+    nowMs: () => fixedNow,
+  });
+
+  // 1. Token exchange with expires_in <= 0 falls back to 3600s and drops malformed refresh_token.
+  const first = await authService.beginPkceLogin({ scopes: ['service:comfyui:read'] });
+  const status1 = await authService.completePkceLogin({ code: 'c1', state: first.state });
+  assert.equal(status1.authenticated, true);
+  fixedNow += 3500 * 1000;
+  assert.equal(authService.getStatus().authenticated, true);
+
+  // 2. Redirect on token exchange fails closed and cancels body.
+  tokenBehavior = 'redirect';
+  const second = await authService.beginPkceLogin({ scopes: ['service:comfyui:read'] });
+  await assert.rejects(
+    () => authService.completePkceLogin({ code: 'c2', state: second.state }),
+    (err: Error & { code?: string }) => err.code === 'aiapp_auth_token_exchange_failed',
+  );
+  assert.equal(canceledBodies, 1);
+
+  // 3. Whitespace/control-char access_token is rejected.
+  tokenBehavior = 'bad-token';
+  const third = await authService.beginPkceLogin({ scopes: ['service:comfyui:read'] });
+  await assert.rejects(
+    () => authService.completePkceLogin({ code: 'c3', state: third.state }),
+    (err: Error & { code?: string }) => err.code === 'aiapp_auth_token_exchange_failed',
+  );
+
+  // 4. Valid login with refresh token, then redirect & bad-token on refresh, then valid refresh + logout cancel.
+  tokenBehavior = 'ok-with-refresh';
+  const fourth = await authService.beginPkceLogin({
+    scopes: ['service:comfyui:read', 'service:comfyui:run'],
+  });
+  await authService.completePkceLogin({ code: 'c4', state: fourth.state });
+
+  refreshBehavior = 'redirect';
+  await assert.rejects(
+    () => authService.getServiceAuth({ serviceAlias: 'comfyui', scopes: ['service:comfyui:read'] }),
+    (err: Error & { code?: string }) => err.code === 'aiapp_auth_refresh_failed',
+  );
+  assert.equal(canceledBodies, 2);
+
+  refreshBehavior = 'bad-token';
+  await assert.rejects(
+    () => authService.getServiceAuth({ serviceAlias: 'comfyui', scopes: ['service:comfyui:read'] }),
+    (err: Error & { code?: string }) => err.code === 'aiapp_auth_refresh_failed',
+  );
+
+  refreshBehavior = 'ok';
+  const downscoped = await authService.getServiceAuth({
+    serviceAlias: 'comfyui',
+    scopes: ['service:comfyui:read'],
+  });
+  assert.equal(downscoped.mode, 'bearer');
+  if (downscoped.mode === 'bearer') {
+    assert.equal(downscoped.token, 'dmo_at_refreshed');
+  }
+
+  await authService.logout();
+  assert.equal(canceledBodies >= 4, true);
+  assert.ok(fetchCalls.length > 0);
+  for (const call of fetchCalls) {
+    assert.equal(call.redirect, 'manual', `${call.url} must pass redirect: 'manual'`);
+    assert.equal(call.hasSignal, true, `${call.url} must pass timeout AbortSignal`);
+  }
+});
+
+test('@aiapp-run/dsh-auth client sanitizeSameOriginPath and buildLoginHref block open-redirect and backslash paths', () => {
+  const testDir = dirname(fileURLToPath(import.meta.url));
+  const clientCode = readFileSync(join(testDir, '..', 'lib', 'client.js'), 'utf8');
+  let loadedExports: {
+    sanitizeSameOriginPath?: (raw: unknown, fallback: string) => string;
+    buildLoginHref?: (loginUrl: string) => string;
+  } = {};
+  const fakeWindow = {
+    location: { pathname: '/chat', search: '?id=1' },
+    __ModuleLoader__: {
+      load(spec: { factory: (req: (id: string) => unknown) => Record<string, unknown> }) {
+        loadedExports = spec.factory((id) => {
+          if (id === 'react') {
+            return { createElement: () => ({}), useState: () => [{}, () => {}], useEffect: () => {} };
+          }
+          throw new Error(`Unexpected require(${id})`);
+        }) as typeof loadedExports;
+      },
+    },
+  };
+  const runBundle = new Function('window', clientCode) as (w: typeof fakeWindow) => void;
+  runBundle(fakeWindow);
+
+  assert.equal(typeof loadedExports.sanitizeSameOriginPath, 'function');
+  assert.equal(typeof loadedExports.buildLoginHref, 'function');
+  const sanitize = loadedExports.sanitizeSameOriginPath!;
+  const buildLoginHref = loadedExports.buildLoginHref!;
+
+  assert.equal(sanitize('/auth/login', '/fallback'), '/auth/login');
+  assert.equal(sanitize('  /auth/logout?next=1  ', '/fallback'), '/auth/logout?next=1');
+  assert.equal(sanitize('//evil.example/login', '/auth/login'), '/auth/login');
+  assert.equal(sanitize('/\\evil.example/login', '/auth/login'), '/auth/login');
+  assert.equal(sanitize('https://evil.example/logout', '/auth/logout'), '/auth/logout');
+  assert.equal(sanitize('/auth/login\r\nX-Injected: 1', '/auth/login'), '/auth/login');
+  assert.equal(sanitize('', '/auth/login'), '/auth/login');
+  assert.equal(sanitize(null, '/auth/logout'), '/auth/logout');
+
+  assert.equal(buildLoginHref('//evil.example/phish'), '/auth/login?return_to=%2Fchat%3Fid%3D1&lang=en');
+  assert.equal(buildLoginHref('/auth/sso?provider=domon'), '/auth/sso?provider=domon&return_to=%2Fchat%3Fid%3D1&lang=en');
 });

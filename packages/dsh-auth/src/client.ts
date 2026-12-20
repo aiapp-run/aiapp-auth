@@ -23,12 +23,28 @@ function isZhLocale(): boolean {
   return lang.toLowerCase().startsWith('zh');
 }
 
+export function sanitizeSameOriginPath(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('/\\') ||
+    /[\x00-\x1f\x7f\\]/.test(trimmed)
+  ) {
+    return fallback;
+  }
+  return trimmed;
+}
+
 export function buildLoginHref(loginUrl: string): string {
-  if (typeof window === 'undefined') return loginUrl;
+  const safeLoginUrl = sanitizeSameOriginPath(loginUrl, '/auth/login');
+  if (typeof window === 'undefined') return safeLoginUrl;
   const returnTo = `${window.location.pathname}${window.location.search}`;
-  const sep = loginUrl.includes('?') ? '&' : '?';
+  const sep = safeLoginUrl.includes('?') ? '&' : '?';
   const lang = isZhLocale() ? 'zh-CN' : 'en';
-  return `${loginUrl}${sep}return_to=${encodeURIComponent(returnTo || '/')}&lang=${lang}`;
+  return `${safeLoginUrl}${sep}return_to=${encodeURIComponent(returnTo || '/')}&lang=${lang}`;
 }
 
 function renderLegalLinksRow(zh: boolean): unknown {
@@ -85,9 +101,16 @@ export function DshSsoSidebarFooterAction(): unknown {
 
   React.useEffect(() => {
     let active = true;
-    void fetch('/api/auth/session', { credentials: 'same-origin' })
+    void fetch('/api/auth/session', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'manual',
+    })
       .then(async (res) => {
-        if (!res.ok) return null;
+        if (String(res.type) === 'opaqueredirect' || !res.ok) {
+          void res.body?.cancel().catch(() => {});
+          return null;
+        }
         return (await res.json()) as {
           authenticated?: unknown;
           user?: { id?: unknown; displayName?: unknown };
@@ -101,7 +124,7 @@ export function DshSsoSidebarFooterAction(): unknown {
           setSession({
             loading: false,
             authenticated: false,
-            loginUrl: typeof data?.loginUrl === 'string' && data.loginUrl.startsWith('/') ? data.loginUrl : '/auth/login',
+            loginUrl: sanitizeSameOriginPath(data?.loginUrl, '/auth/login'),
             logoutUrl: '/auth/logout',
           });
           return;
@@ -114,7 +137,7 @@ export function DshSsoSidebarFooterAction(): unknown {
           ...(userId !== undefined ? { userId } : {}),
           ...(displayName !== undefined ? { displayName } : {}),
           loginUrl: '/auth/login',
-          logoutUrl: typeof data.logoutUrl === 'string' && data.logoutUrl.startsWith('/') ? data.logoutUrl : '/auth/logout',
+          logoutUrl: sanitizeSameOriginPath(data.logoutUrl, '/auth/logout'),
         });
       })
       .catch(() => {
@@ -140,7 +163,15 @@ export function DshSsoSidebarFooterAction(): unknown {
   const handleSignOut = (): void => {
     if (busy) return;
     setBusy(true);
-    void fetch(session.logoutUrl, { method: 'POST', credentials: 'same-origin' })
+    void fetch(sanitizeSameOriginPath(session.logoutUrl, '/auth/logout'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'manual',
+    })
+      .then((res) => {
+        void res.body?.cancel().catch(() => {});
+      })
       .catch(() => {})
       .finally(() => {
         setBusy(false);
