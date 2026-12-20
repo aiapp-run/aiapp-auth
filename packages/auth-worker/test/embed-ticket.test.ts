@@ -540,4 +540,129 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
     );
     expect(missingCtNonEmptyRes.status).toBe(415);
   });
+
+  it('invalidates outstanding embed tickets on revoke-all and DELETE /api/auth/session, and rejects unknown /api/auth/embed-ticket fields', async () => {
+    const email = `revoke-ticket-${crypto.randomUUID().slice(0, 8)}@domon.test`;
+    const testIp = `203.0.113.${Math.floor(Math.random() * 200) + 10}`;
+    const signUpRes = await SELF.fetch('https://domon.test/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://domon.test',
+        'cf-connecting-ip': testIp,
+      },
+      body: JSON.stringify({ email, password: 'EmbedTicketPass123!', name: 'Revoke Ticket User' }),
+    });
+    expect(signUpRes.status).toBe(200);
+    const cookie = extractCookieHeader(signUpRes.headers.getSetCookie());
+    const envWithSecret: DomonAuthBindings = { ...workerEnv, EMBED_TICKET_REDEEM_SECRET: REDEEM_SECRET };
+    const app = createDomonAuthApp();
+
+    const unknownFieldRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Cookie: cookie, Origin: 'https://domon.test', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audience: 'comfyui', extra: true }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(unknownFieldRes.status).toBe(400);
+    expect(await unknownFieldRes.json()).toEqual({ ok: false, error: 'invalid_request' });
+
+    const issueRes1 = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Cookie: cookie, Origin: 'https://domon.test' },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(issueRes1.status).toBe(200);
+    const { ticket: ticket1 } = (await issueRes1.json()) as { ticket: string };
+
+    const sessionRes = await app.fetch(
+      new Request('https://domon.test/api/auth/session', {
+        method: 'GET',
+        headers: { Cookie: cookie, Accept: 'application/json' },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(sessionRes.status).toBe(200);
+    const { csrf_token: csrfToken } = (await sessionRes.json()) as { csrf_token: string };
+
+    const revokeAllRes = await app.fetch(
+      new Request('https://domon.test/api/auth/sessions/revoke-all', {
+        method: 'POST',
+        headers: {
+          Cookie: cookie,
+          Origin: 'https://domon.test',
+          'X-CSRF-Token': csrfToken,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(revokeAllRes.status).toBe(200);
+
+    const redeemAfterRevokeAll = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-aiapp-embed-redeem-secret': REDEEM_SECRET },
+        body: JSON.stringify({ ticket: ticket1 }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(redeemAfterRevokeAll.status).toBe(401);
+    expect(await redeemAfterRevokeAll.json()).toEqual({ ok: false, error: 'invalid_or_replayed_ticket' });
+
+    const signInRes = await SELF.fetch('https://domon.test/api/auth/sign-in/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://domon.test',
+        'cf-connecting-ip': testIp,
+      },
+      body: JSON.stringify({ email, password: 'EmbedTicketPass123!' }),
+    });
+    expect(signInRes.status).toBe(200);
+    const cookie2 = extractCookieHeader(signInRes.headers.getSetCookie());
+
+    const issueRes2 = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Cookie: cookie2, Origin: 'https://domon.test' },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(issueRes2.status).toBe(200);
+    const { ticket: ticket2 } = (await issueRes2.json()) as { ticket: string };
+
+    const signOutRes = await app.fetch(
+      new Request('https://domon.test/api/auth/session', {
+        method: 'DELETE',
+        headers: { Cookie: cookie2, Origin: 'https://domon.test' },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(signOutRes.status).toBe(200);
+
+    const redeemAfterSignOut = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-aiapp-embed-redeem-secret': REDEEM_SECRET },
+        body: JSON.stringify({ ticket: ticket2 }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(redeemAfterSignOut.status).toBe(401);
+    expect(await redeemAfterSignOut.json()).toEqual({ ok: false, error: 'invalid_or_replayed_ticket' });
+  });
 });

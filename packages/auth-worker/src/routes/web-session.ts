@@ -5,6 +5,7 @@ import { sessions } from '../db/schema';
 import {
   type AuthRouteEnv,
   type CookieWebSession,
+  deleteUserEmbedTickets,
   readCookieWebSession,
   verifyWebSessionCsrf,
   webSessionCsrf,
@@ -149,6 +150,7 @@ webSessionRouter.post(
       .get();
     const context = await c.get('auth').$context;
     await context.internalAdapter.deleteUserSessions(source.user.id);
+    await deleteUserEmbedTickets(c.env.DATABASE, source.user.id);
     return c.json({ revoked: total?.value ?? 0 });
   },
 );

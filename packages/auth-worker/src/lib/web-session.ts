@@ -1,3 +1,4 @@
+import type { D1Database } from '@cloudflare/workers-types';
 import type { Context } from 'hono';
 import { and, eq, gt } from 'drizzle-orm';
 import { getDb } from '../db/client';
@@ -81,4 +82,15 @@ export function webSessionOriginAllowed(c: Context<AuthRouteEnv>, required = fal
     !isCrossSiteFetch(c.req.header('Sec-Fetch-Site')) &&
     (origin === undefined ? !required : origin === new URL(c.req.url).origin)
   );
+}
+
+export async function deleteUserEmbedTickets(db: D1Database, userId: string): Promise<void> {
+  try {
+    await db.prepare('DELETE FROM embed_tickets WHERE user_id = ?').bind(userId).run();
+  } catch (err) {
+    if (err instanceof Error && /no such table/i.test(err.message)) {
+      return;
+    }
+    throw err;
+  }
 }

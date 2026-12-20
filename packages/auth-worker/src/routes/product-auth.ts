@@ -20,6 +20,7 @@ import {
 import { signSessionJwt, verifySessionJwt } from '../lib/session-jwt';
 import {
   type AuthRouteEnv,
+  deleteUserEmbedTickets,
   readCookieWebSession,
   verifyWebSessionCsrf,
   webSessionOriginAllowed,
@@ -70,11 +71,15 @@ productAuthRouter.delete('/api/auth/session', async (c) => {
     await cancelResponseBody(signedOut);
   }
 
+  let revokedUserId: string | null = current?.user.id ?? null;
   const rawAuthHeader = c.req.header('authorization');
   const bearerToken = extractBearerHeaderToken(rawAuthHeader) ?? undefined;
   const token = bearerToken ?? getCookie(c, 'auth_token');
   if (token) {
     const claims = await verifySessionJwt(token, c.env);
+    if (claims?.sub && revokedUserId === null) {
+      revokedUserId = claims.sub;
+    }
     if (claims?.sessionId) {
       const source = await getDb(c.env).query.sessions.findFirst({
         where: and(eq(sessions.id, claims.sessionId), eq(sessions.userId, claims.sub)),
@@ -89,6 +94,10 @@ productAuthRouter.delete('/api/auth/session', async (c) => {
       } catch {
       }
     }
+  }
+
+  if (revokedUserId !== null) {
+    await deleteUserEmbedTickets(c.env.DATABASE, revokedUserId);
   }
 
   deleteCookie(c, 'auth_token', { path: '/' });
@@ -436,7 +445,10 @@ productAuthRouter.post(
         return jsonNoStoreResponse({ ok: false, error: 'invalid_request' }, 400);
       }
       if (parsedIssueBody.value !== undefined) {
-        if (!isRecord(parsedIssueBody.value)) {
+        if (
+          !isRecord(parsedIssueBody.value) ||
+          Object.getOwnPropertyNames(parsedIssueBody.value).some((key) => key !== 'audience')
+        ) {
           return jsonNoStoreResponse({ ok: false, error: 'invalid_request' }, 400);
         }
         const audParsed = parseOptionalEmbedAudience(parsedIssueBody.value['audience']);
