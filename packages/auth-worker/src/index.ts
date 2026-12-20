@@ -322,10 +322,29 @@ function escapeLegalHtml(raw: string): string {
     .replaceAll("'", '&#39;');
 }
 
-function resolveAuthLegalLocale(reqUrl: URL, acceptLangHeader: string | undefined): 'zh-CN' | 'en' {
+function readAuthLocaleCookie(cookieHeader: string | undefined): 'zh-CN' | 'en' | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    if (part.slice(0, eq).trim() !== 'aiapp_locale') continue;
+    const val = part.slice(eq + 1).trim().toLowerCase();
+    if (val === 'zh' || val.startsWith('zh-')) return 'zh-CN';
+    if (val === 'en' || val.startsWith('en-')) return 'en';
+  }
+  return null;
+}
+
+function resolveAuthLegalLocale(
+  reqUrl: URL,
+  acceptLangHeader: string | undefined,
+  cookieHeader?: string | undefined,
+): 'zh-CN' | 'en' {
   const param = (reqUrl.searchParams.get('lang') ?? reqUrl.searchParams.get('locale') ?? '').trim().toLowerCase();
   if (param.startsWith('zh')) return 'zh-CN';
   if (param.startsWith('en')) return 'en';
+  const fromCookie = readAuthLocaleCookie(cookieHeader);
+  if (fromCookie !== null) return fromCookie;
   return (acceptLangHeader ?? '').toLowerCase().includes('zh') ? 'zh-CN' : 'en';
 }
 
@@ -434,15 +453,17 @@ function renderAuthLegalHtml(
       const reqUrl = new URL(c.req.url);
       const rawName = c.env.AUTH_BRAND_NAME?.trim() ?? '';
       const brandName = rawName.length > 0 && rawName.length <= 80 ? rawName : 'AI App Auth';
-      const locale = resolveAuthLegalLocale(reqUrl, c.req.header('accept-language'));
+      const cookieHeader = c.req.header('cookie');
+      const cookieLocale = readAuthLocaleCookie(cookieHeader);
+      const locale = resolveAuthLegalLocale(reqUrl, c.req.header('accept-language'), cookieHeader);
       const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL);
       const canonicalUrl = `${canonicalOrigin}/${legalKind}`;
       const html = renderAuthLegalHtml(legalKind, brandName, locale, canonicalUrl);
       const headers: Record<string, string> = {
         'content-type': 'text/html; charset=utf-8',
-        'cache-control': 'public, max-age=300',
+        'cache-control': cookieLocale !== null ? 'private, no-store' : 'public, max-age=300',
         link: `<${canonicalUrl}>; rel="canonical"`,
-        vary: 'Accept-Language',
+        vary: 'Accept-Language, Cookie',
         'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       };
       return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(html, 200, headers);

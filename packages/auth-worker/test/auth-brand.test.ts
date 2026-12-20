@@ -102,8 +102,36 @@ describe('GET /api/auth/brand white-label configuration', () => {
         ctx,
       );
       expect(zhRes.status).toBe(200);
-      expect(zhRes.headers.get('vary')).toBe('Accept-Language');
+      expect(zhRes.headers.get('vary')).toBe('Accept-Language, Cookie');
+      expect(zhRes.headers.get('cache-control')).toBe('public, max-age=300');
       expect(zhRes.headers.get('link')).toBe(`<https://domon.test${path}>; rel="canonical"`);
+
+      const cookieZhRes = await worker.fetch(
+        new Request(`https://auth.example${path}`, {
+          headers: {
+            'Accept-Language': 'en-US,en;q=0.9',
+            Cookie: 'aiapp_locale=zh-CN',
+          },
+        }),
+        customEnv,
+        ctx,
+      );
+      expect(cookieZhRes.status).toBe(200);
+      expect(cookieZhRes.headers.get('cache-control')).toBe('private, no-store');
+      expect(await cookieZhRes.text()).toContain('<html lang="zh-CN">');
+
+      const queryOverrideRes = await worker.fetch(
+        new Request(`https://auth.example${path}?lang=en`, {
+          headers: {
+            'Accept-Language': 'zh-CN,zh;q=0.9',
+            Cookie: 'aiapp_locale=zh-CN',
+          },
+        }),
+        customEnv,
+        ctx,
+      );
+      expect(queryOverrideRes.status).toBe(200);
+      expect(await queryOverrideRes.text()).toContain('<html lang="en">');
       expect(zhRes.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
       const zhHtml = await zhRes.text();
       expect(zhHtml).toContain('<html lang="zh-CN">');
