@@ -718,4 +718,90 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
     expect(redeemAfterBetterAuthSignOut.status).toBe(401);
     expect(await redeemAfterBetterAuthSignOut.json()).toEqual({ ok: false, error: 'invalid_or_replayed_ticket' });
   });
+
+  it('enforces WRITE_RATE_LIMITER and dual caller+audience matching on /api/auth/embed-ticket/redeem', async () => {
+    const envWithSecret: DomonAuthBindings = { ...workerEnv, EMBED_TICKET_REDEEM_SECRET: REDEEM_SECRET };
+    const app = createDomonAuthApp();
+    const rateLimitedEnv: DomonAuthBindings = {
+      ...envWithSecret,
+      WRITE_RATE_LIMITER: {
+        limit: async () => ({ success: false }),
+      },
+    };
+    const rateRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-aiapp-embed-redeem-secret': REDEEM_SECRET },
+        body: JSON.stringify({ ticket: 'etk_dummy_ticket_0123456789' }),
+      }),
+      rateLimitedEnv,
+      createExecutionContext(),
+    );
+    expect(rateRes.status).toBe(429);
+    expect(rateRes.headers.get('retry-after')).toBe('60');
+
+    const userId = `u-dual-${crypto.randomUUID().slice(0, 8)}`;
+    const clientId = `comfyui_dual-${crypto.randomUUID().slice(0, 6)}`;
+    const clientSecret = 'dual-audience-secret-0123456789abcdef';
+    const rawAccessToken = `at-dual-${crypto.randomUUID()}`;
+    const now = new Date();
+    const db = getDb(envWithSecret);
+    await db.insert(users).values({
+      id: userId,
+      email: `${userId}@domon.test`,
+      name: 'Dual Audience User',
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(appOauthClients).values({
+      id: crypto.randomUUID(),
+      clientId,
+      clientSecret: await symmetricEncrypt({ key: envWithSecret.BETTER_AUTH_SECRET, data: clientSecret }),
+      redirectUris: JSON.stringify(['https://comfy.domon.test/auth/callback']),
+      type: 'confidential',
+      disabled: false,
+      createdAt: now,
+      updatedAt: now,
+      name: 'Dual Audience Client',
+    });
+    await db.insert(appOauthAccessTokens).values({
+      id: crypto.randomUUID(),
+      token: await sha256Base64Url(rawAccessToken),
+      clientId,
+      userId,
+      expiresAt: new Date(now.getTime() + 300_000),
+      createdAt: now,
+      scopes: JSON.stringify(['app:identity']),
+    });
+
+    const issueRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rawAccessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audience: clientId }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(issueRes.status).toBe(200);
+    const { ticket } = (await issueRes.json()) as { ticket: string };
+
+    const mismatchRes = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ticket,
+          client_id: clientId,
+          client_secret: clientSecret,
+          audience: 'dsh_other',
+        }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(mismatchRes.status).toBe(403);
+    expect(await mismatchRes.json()).toEqual({ ok: false, error: 'audience_mismatch' });
+  });
 });

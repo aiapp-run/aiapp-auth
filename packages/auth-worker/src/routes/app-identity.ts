@@ -118,7 +118,7 @@ appIdentityRouter.post('/api/app-identity/context', appIdentityBodyLimit, async 
     }
 
     const managed = await readManagedOAuthClient(c.env, clientId);
-    if (!managed.callbacks.includes(redirectUri)) {
+    if (!managed || !managed.callbacks.includes(redirectUri)) {
       return c.json({ error: 'INVALID_OR_EXPIRED_LOGIN' }, 400);
     }
 
@@ -198,8 +198,12 @@ appIdentityRouter.post(
       Object.getOwnPropertyNames(value).length !== 2 ||
       typeof value['clientId'] !== 'string' ||
       typeof value['consentId'] !== 'string' ||
-      !value['clientId'] ||
-      !value['consentId']
+      value['clientId'].length === 0 ||
+      value['clientId'].length > 128 ||
+      value['consentId'].length === 0 ||
+      value['consentId'].length > 128 ||
+      /[\x00-\x1f\x7f\s]/.test(value['clientId']) ||
+      /[\x00-\x1f\x7f\s]/.test(value['consentId'])
     ) {
       return c.json({ error: 'INVALID_REQUEST' }, 400);
     }

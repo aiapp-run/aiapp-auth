@@ -1528,4 +1528,56 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(capturedHeaders!.get('x-domon-request-id')).toBeTruthy();
     expect(capturedHeaders!.get('x-custom-trace')).toBe('keep-me');
   });
+
+  it('rejects cross-origin POST /api/auth/session and malformed /api/app-identity/revoke identifiers', async () => {
+    const app = createDomonAuthApp();
+    const crossSession = await app.fetch(
+      new Request('https://domon.test/api/auth/session', {
+        method: 'POST',
+        headers: { Origin: 'https://evil.example' },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(crossSession.status).toBe(403);
+    expect(await crossSession.json()).toEqual({ code: 'origin_invalid', message: 'Invalid origin' });
+
+    const testIp = '198.51.100.77';
+    const signUpRes = await SELF.fetch('https://domon.test/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://domon.test',
+        'cf-connecting-ip': testIp,
+      },
+      body: JSON.stringify({
+        email: `revoke-guard-${crypto.randomUUID().slice(0, 8)}@domon.test`,
+        password: 'RevokeGuardPass123!',
+        name: 'Revoke Guard User',
+      }),
+    });
+    expect(signUpRes.status).toBe(200);
+    const cookiePair = signUpRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+    for (const badPair of [
+      { clientId: 'a'.repeat(129), consentId: 'c1' },
+      { clientId: 'c1', consentId: 'bad id\n' },
+    ]) {
+      const badRevoke = await app.fetch(
+        new Request('https://domon.test/api/app-identity/revoke', {
+          method: 'POST',
+          headers: {
+            Origin: 'https://domon.test',
+            Cookie: cookiePair,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(badPair),
+        }),
+        env,
+        {} as ExecutionContext,
+      );
+      expect(badRevoke.status).toBe(400);
+      expect(await badRevoke.json()).toEqual({ error: 'INVALID_REQUEST' });
+    }
+  });
 });

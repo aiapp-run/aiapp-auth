@@ -39,6 +39,9 @@ productAuthRouter.route('/api', webSessionRouter);
 const authBodyLimit = jsonBodyLimit(64 * 1024);
 
 productAuthRouter.post('/api/auth/session', authBodyLimit, async (c) => {
+  if (!webSessionOriginAllowed(c)) {
+    return c.json({ code: 'origin_invalid', message: 'Invalid origin' }, 403);
+  }
   const user = await resolveUser(c);
   if (!user) return jsonNoStoreResponse({ message: 'Unauthorized' }, 401);
   return c.json({ ok: true, success: true });
@@ -204,16 +207,21 @@ function parseOptionalEmbedAudience(raw: unknown): { ok: true; audience: string 
   return { ok: true, audience: trimmed };
 }
 
+function audienceMatchesTarget(candidate: string, ticketAudience: string): boolean {
+  return candidate === ticketAudience || candidate.startsWith(`${ticketAudience}_`);
+}
+
 function embedAudienceMatches(
   ticketAudience: string,
   presentedAudience: string | null,
   callerClientId: string | null,
 ): boolean {
   if (callerClientId !== null) {
-    return callerClientId === ticketAudience || callerClientId.startsWith(`${ticketAudience}_`);
+    if (!audienceMatchesTarget(callerClientId, ticketAudience)) return false;
+    return presentedAudience === null || audienceMatchesTarget(presentedAudience, ticketAudience);
   }
   if (presentedAudience !== null) {
-    return presentedAudience === ticketAudience || presentedAudience.startsWith(`${ticketAudience}_`);
+    return audienceMatchesTarget(presentedAudience, ticketAudience);
   }
   return false;
 }
@@ -479,7 +487,11 @@ productAuthRouter.post(
   },
 );
 
-productAuthRouter.post('/api/auth/embed-ticket/redeem', authBodyLimit, async (c) => {
+productAuthRouter.post(
+  '/api/auth/embed-ticket/redeem',
+  authBodyLimit,
+  rateLimitedWrite('embed-ticket-redeem'),
+  async (c) => {
   c.header('Cache-Control', 'private, no-store');
   const rawType = c.req.header('content-type');
   if (rawType !== undefined && !isJsonContentType(rawType)) {
