@@ -1515,6 +1515,7 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     );
     expect(proxyRes.status).toBe(200);
     expect(proxyRes.headers.get('cache-control')).toBe('private, no-store');
+    expect(proxyRes.headers.get('x-content-type-options')).toBe('nosniff');
     expect(dshCalls).toBe(1);
     expect(capturedHeaders).not.toBeNull();
     expect(capturedHeaders!.get('cookie')).toBeNull();
@@ -1527,6 +1528,56 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(capturedHeaders!.get('x-domon-dsh-session-expires-at')).toMatch(/^\d+$/);
     expect(capturedHeaders!.get('x-domon-request-id')).toBeTruthy();
     expect(capturedHeaders!.get('x-custom-trace')).toBe('keep-me');
+
+    const crossRefererApi = await app.fetch(
+      new Request('https://domon.test/api/dsh/threads', {
+        method: 'POST',
+        headers: { Referer: 'https://evil.test/steal', Cookie: cookiePair },
+        body: '{}',
+      }),
+      envWithDsh,
+      {} as ExecutionContext,
+    );
+    expect(crossRefererApi.status).toBe(403);
+    expect(await crossRefererApi.json()).toEqual({ error: 'CROSS_ORIGIN_FORBIDDEN' });
+
+    let opaqueCancelled = false;
+    const envWithOpaqueDsh = {
+      ...env,
+      DSH_ENABLED: '1',
+      DSH_PLATFORM_SERVICE: {
+        async fetch(): Promise<Response> {
+          return {
+            type: 'opaqueredirect',
+            status: 0,
+            statusText: '',
+            ok: false,
+            headers: new Headers(),
+            body: new ReadableStream({
+              cancel() {
+                opaqueCancelled = true;
+              },
+            }),
+          } as unknown as Response;
+        },
+        connect(): never {
+          throw new Error('connect not used');
+        },
+      },
+    };
+    const opaqueRes = await app.fetch(
+      new Request('https://domon.test/api/dsh/threads', {
+        method: 'GET',
+        headers: { Cookie: cookiePair },
+      }),
+      envWithOpaqueDsh,
+      {} as ExecutionContext,
+    );
+    expect(opaqueRes.status).toBe(502);
+    expect(opaqueRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(opaqueRes.headers.get('cache-control')).toBe('private, no-store');
+    expect(await opaqueRes.json()).toEqual({ error: 'DSH_UNEXPECTED_REDIRECT' });
+    expect(opaqueCancelled).toBe(true);
   });
 
   it('rejects cross-origin POST /api/auth/session and malformed /api/app-identity/revoke identifiers', async () => {

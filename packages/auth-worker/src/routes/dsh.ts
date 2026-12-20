@@ -1,6 +1,7 @@
 import { Hono, type Handler } from 'hono';
 import {
   buildTimeoutSignal,
+  cancelResponseBody,
   computeWeakEtag,
   isCrossSiteFetch,
   jsonNoStoreResponse,
@@ -54,6 +55,15 @@ dshRouter.get('/api/usage/ai-policy', async (c) => {
 const DSH_PROXY_TIMEOUT_MS = 30_000;
 const DSH_STRIPPED_CLIENT_HEADERS = ['cookie', 'authorization', 'x-aiapp-session', 'x-csrf-token'] as const;
 
+function isCrossOriginReferer(rawReferer: string | undefined, expectedOrigin: string): boolean {
+  if (rawReferer === undefined) return false;
+  try {
+    return new URL(rawReferer).origin !== expectedOrigin;
+  } catch {
+    return true;
+  }
+}
+
 const handleDsh: Handler<AuthRouteEnv> = async (c) => {
   if (c.env.DSH_ENABLED !== '1' || !c.env.DSH_PLATFORM_SERVICE) {
     return jsonNoStoreResponse({ error: 'NOT_FOUND' }, 404);
@@ -61,7 +71,12 @@ const handleDsh: Handler<AuthRouteEnv> = async (c) => {
   const upstreamUrl = new URL(c.req.url);
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
     const reqOrigin = c.req.header('origin');
-    if (isCrossSiteFetch(c.req.header('sec-fetch-site')) || (reqOrigin !== undefined && reqOrigin !== upstreamUrl.origin)) {
+    const crossOrigin =
+      isCrossSiteFetch(c.req.header('sec-fetch-site')) ||
+      (reqOrigin !== undefined
+        ? reqOrigin !== upstreamUrl.origin
+        : isCrossOriginReferer(c.req.header('referer'), upstreamUrl.origin));
+    if (crossOrigin) {
       return jsonNoStoreResponse({ error: 'CROSS_ORIGIN_FORBIDDEN' }, 403);
     }
   }
@@ -100,8 +115,24 @@ const handleDsh: Handler<AuthRouteEnv> = async (c) => {
     if (upstreamRes.status === 101) {
       return upstreamRes;
     }
+    if (String(upstreamRes.type) === 'opaqueredirect' || upstreamRes.status < 200 || upstreamRes.status > 599) {
+      await cancelResponseBody(upstreamRes);
+      return jsonNoStoreResponse({ error: 'DSH_UNEXPECTED_REDIRECT' }, 502, {
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+    }
     const responseHeaders = new Headers(upstreamRes.headers);
     responseHeaders.set('Cache-Control', 'private, no-store');
+    responseHeaders.set('X-Content-Type-Options', 'nosniff');
+    if (c.req.method === 'HEAD') {
+      await cancelResponseBody(upstreamRes);
+      return new Response(null, {
+        status: upstreamRes.status,
+        statusText: upstreamRes.statusText,
+        headers: responseHeaders,
+      });
+    }
     return new Response(upstreamRes.body, {
       status: upstreamRes.status,
       statusText: upstreamRes.statusText,
