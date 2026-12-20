@@ -416,6 +416,16 @@ function renderAuthLegalHtml(kind: 'terms' | 'privacy', brandName: string, local
     app.all(routePath, () => methodNotAllowedResponse(['GET', 'HEAD']));
   }
 
+  const ROBOTS_TXT_BODY = 'User-agent: *\nDisallow: /api/\nDisallow: /auth/\nAllow: /terms\nAllow: /privacy\n';
+  app.on(['GET', 'HEAD'], '/robots.txt', (c) => {
+    const headers: Record<string, string> = {
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': 'public, max-age=300',
+    };
+    return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(ROBOTS_TXT_BODY, 200, headers);
+  });
+  app.all('/robots.txt', () => methodNotAllowedResponse(['GET', 'HEAD']));
+
   app.route('/', authUiRouter);
   app.route('/', productAuthRouter);
   app.route('/', appIdentityRouter);

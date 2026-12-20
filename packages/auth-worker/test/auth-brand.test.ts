@@ -128,4 +128,22 @@ describe('GET /api/auth/brand white-label configuration', () => {
       expect(postRes.status).toBe(405);
     }
   });
+
+  it('serves /robots.txt allowing legal pages and disallowing /api/ and /auth/', async () => {
+    const getRes = await worker.fetch(new Request('https://auth.example/robots.txt'), env, ctx);
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get('content-type')).toContain('text/plain');
+    const text = await getRes.text();
+    expect(text).toContain('Disallow: /api/');
+    expect(text).toContain('Disallow: /auth/');
+    expect(text).toContain('Allow: /terms');
+    expect(text).toContain('Allow: /privacy');
+
+    const headRes = await worker.fetch(new Request('https://auth.example/robots.txt', { method: 'HEAD' }), env, ctx);
+    expect(headRes.status).toBe(200);
+    expect(await headRes.text()).toBe('');
+
+    const postRes = await worker.fetch(new Request('https://auth.example/robots.txt', { method: 'POST' }), env, ctx);
+    expect(postRes.status).toBe(405);
+  });
 });
