@@ -1085,4 +1085,72 @@ describe('domon-auth-worker real Worker auth, OAuth2/PKCE, and ZA01 verifySessio
     expect(oversizedSessionRes.status).toBe(413);
     expect(oversizedSessionRes.headers.get('cache-control')).toBe('no-store');
   });
+
+  it('preserves signed ui_locales across unauthenticated /oauth2/authorize redirect and /api/app-identity/context', async () => {
+    await ensureManagedOAuthClient(workerEnv, 'store', 'domon-store');
+
+    const verifier = 'ui-locales-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz';
+    const challenge = await pkceChallenge(verifier);
+    const state = 'ui-locales-state-1234';
+    const redirectUri = 'https://store.domon.test/auth/callback';
+
+    const authorizeUrl = new URL('https://domon.test/api/auth/oauth2/authorize');
+    authorizeUrl.searchParams.set('client_id', 'store_domon-store');
+    authorizeUrl.searchParams.set('redirect_uri', redirectUri);
+    authorizeUrl.searchParams.set('response_type', 'code');
+    authorizeUrl.searchParams.set('scope', 'app:identity');
+    authorizeUrl.searchParams.set('code_challenge', challenge);
+    authorizeUrl.searchParams.set('code_challenge_method', 'S256');
+    authorizeUrl.searchParams.set('state', state);
+    authorizeUrl.searchParams.set('ui_locales', 'zh-CN');
+
+    const authzRes = await SELF.fetch(authorizeUrl.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+    });
+    expect(authzRes.status).toBe(302);
+    const location = authzRes.headers.get('Location');
+    expect(location).toBeTruthy();
+
+    const loginUrl = new URL(location!, 'https://domon.test');
+    expect(loginUrl.pathname).toBe('/auth/app-login');
+    expect(loginUrl.searchParams.get('ui_locales')).toBe('zh-CN');
+    expect(loginUrl.searchParams.get('sig')).toBeTruthy();
+    expect(loginUrl.searchParams.get('exp')).toBeTruthy();
+
+    const oauthQuery = loginUrl.search.slice(1);
+    const contextRes = await SELF.fetch('https://domon.test/api/app-identity/context', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://domon.test',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ oauthQuery }),
+    });
+    expect(contextRes.status).toBe(200);
+    const contextJson = (await contextRes.json()) as {
+      appName: string;
+      appOrigin: string;
+      state: string;
+      authorizePath: string;
+    };
+    expect(contextJson.appName).toBe('store');
+    expect(contextJson.appOrigin).toBe('https://store.domon.test');
+    expect(contextJson.state).toBe(state);
+    expect(contextJson.authorizePath.startsWith('/api/auth/oauth2/authorize?')).toBe(true);
+
+    const tamperedParams = new URLSearchParams(oauthQuery);
+    tamperedParams.set('ui_locales', 'en');
+    const tamperedRes = await SELF.fetch('https://domon.test/api/app-identity/context', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://domon.test',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ oauthQuery: tamperedParams.toString() }),
+    });
+    expect(tamperedRes.status).toBe(400);
+    const tamperedJson = (await tamperedRes.json()) as { error: string };
+    expect(tamperedJson.error).toBe('INVALID_OR_EXPIRED_LOGIN');
+  });
 });
