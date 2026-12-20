@@ -25,11 +25,31 @@ export interface AiappSessionRequestLike {
   readonly headers: IncomingMessage['headers'];
 }
 
-function headerValue(req: AiappSessionRequestLike, name: string): string | null {
-  const raw = req.headers[name.toLowerCase()];
+function cookieHeaderValue(req: AiappSessionRequestLike): string | null {
+  const raw: unknown = req.headers['cookie'];
   if (typeof raw === 'string') return raw;
-  if (Array.isArray(raw) && raw.length > 0 && typeof raw[0] === 'string') return raw[0];
+  if (Array.isArray(raw)) {
+    const parts = raw.filter((v): v is string => typeof v === 'string');
+    return parts.length > 0 ? parts.join('; ') : null;
+  }
   return null;
+}
+
+function singleHeaderValue(
+  req: AiappSessionRequestLike,
+  name: string,
+): { present: boolean; value: string | null } {
+  const raw = req.headers[name.toLowerCase()];
+  if (raw === undefined) return { present: false, value: null };
+  if (typeof raw === 'string') return { present: true, value: raw };
+  if (Array.isArray(raw)) {
+    if (raw.length === 0) return { present: false, value: null };
+    if (raw.length === 1 && typeof raw[0] === 'string') {
+      return { present: true, value: raw[0] };
+    }
+    return { present: true, value: null };
+  }
+  return { present: true, value: null };
 }
 
 const MAX_BEARER_TOKEN_CHARS = 8_192;
@@ -47,17 +67,18 @@ function isValidTokenValue(token: string): boolean {
 }
 
 function extractBearerToken(req: AiappSessionRequestLike): { present: boolean; token: string | null } {
-  const auth = headerValue(req, 'authorization');
-  if (auth !== null) {
-    const candidate = extractBearerHeaderToken(auth);
+  const auth = singleHeaderValue(req, 'authorization');
+  if (auth.present) {
+    if (auth.value === null) return { present: true, token: null };
+    const candidate = extractBearerHeaderToken(auth.value);
     return { present: true, token: candidate && isValidTokenValue(candidate) ? candidate : null };
   }
-  const sessionHeader = headerValue(req, 'x-aiapp-session');
-  if (sessionHeader !== null) {
-    if (TOKEN_CONTROL_CHAR_RE.test(sessionHeader)) {
+  const sessionHeader = singleHeaderValue(req, 'x-aiapp-session');
+  if (sessionHeader.present) {
+    if (sessionHeader.value === null || TOKEN_CONTROL_CHAR_RE.test(sessionHeader.value)) {
       return { present: true, token: null };
     }
-    const trimmed = sessionHeader.trim();
+    const trimmed = sessionHeader.value.trim();
     return { present: true, token: isValidTokenValue(trimmed) ? trimmed : null };
   }
   return { present: false, token: null };
@@ -98,7 +119,7 @@ export function createAiappSessionVerifier(
 
   return async (req: AiappSessionRequestLike): Promise<AiappVerifiedUser | null> => {
     const authToken = extractBearerToken(req);
-    const cookie = headerValue(req, 'cookie');
+    const cookie = cookieHeaderValue(req);
     if (authToken.present && authToken.token === null) return null;
     const bearer = authToken.token;
     if (!bearer && !cookie) return null;

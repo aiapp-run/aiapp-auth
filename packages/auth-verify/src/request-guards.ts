@@ -609,5 +609,8 @@ export function validateQueryParams(url: URL): boolean {
 }
 
 export function isCrossSiteFetch(secFetchSite: string | null | undefined): boolean {
-  return typeof secFetchSite === 'string' && secFetchSite.trim().toLowerCase() === 'cross-site';
+  if (typeof secFetchSite !== 'string') return false;
+  return secFetchSite
+    .split(',')
+    .some((token) => token.trim().toLowerCase() === 'cross-site');
 }

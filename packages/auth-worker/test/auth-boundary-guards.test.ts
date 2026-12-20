@@ -443,6 +443,9 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(
       await checkOrigin({ Origin: 'https://domon.test', 'Sec-Fetch-Site': 'cross-site' }, true),
     ).toBe(false);
+    expect(
+      await checkOrigin({ Origin: 'https://domon.test', 'Sec-Fetch-Site': 'same-origin, cross-site' }, true),
+    ).toBe(false);
 
     expect(
       appOAuthEnabled(
@@ -469,6 +472,7 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
       { Origin: 'https://domon.test/' },
       { Origin: 'https://DOMON.TEST' },
       { 'Sec-Fetch-Site': 'cross-site' },
+      { 'Sec-Fetch-Site': 'same-origin, cross-site' },
     ]) {
       const res = await SELF.fetch('https://domon.test/api/dsh/config-snapshot', {
         method: 'POST',
@@ -985,6 +989,21 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(
       await verifier({
         headers: { cookie: 'auth_token=a; auth_token=b' },
+      }),
+    ).toBeNull();
+    expect(
+      await verifier({
+        headers: { cookie: ['better-auth.session_token=a', 'better-auth.session_token=b'] },
+      } as never),
+    ).toBeNull();
+    expect(
+      await verifier({
+        headers: { authorization: ['Bearer tok1', 'Bearer tok2'] },
+      } as never),
+    ).toBeNull();
+    expect(
+      await verifier({
+        headers: { 'x-aiapp-session': ['tok1', 'tok2'] },
       }),
     ).toBeNull();
     expect(fetchCalls).toBe(0);
