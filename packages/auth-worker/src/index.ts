@@ -191,8 +191,10 @@ export function createDomonAuthApp() {
       ((c.req.method === 'OPTIONS' && pathname.startsWith('/api/')) ||
         (c.req.method !== 'GET' &&
           c.req.method !== 'HEAD' &&
-          (pathname === '/api/dsh/config-snapshot' ||
-            pathname.startsWith('/api/dsh/config-snapshot/'))))
+          (pathname === '/api/dsh' ||
+            pathname.startsWith('/api/dsh/') ||
+            pathname === '/dsh' ||
+            pathname.startsWith('/dsh/'))))
     ) {
       return applySecurityHeaders(
         jsonNoStoreResponse({ error: 'CROSS_ORIGIN_FORBIDDEN' }, 403),

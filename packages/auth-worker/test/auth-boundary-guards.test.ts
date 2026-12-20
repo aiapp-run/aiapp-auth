@@ -1412,4 +1412,120 @@ describe('domon-auth-worker Wave 18 boundary guards', () => {
     expect(seenRedirects).toEqual(['manual', 'manual']);
     expect(cancelledCount).toBe(2);
   });
+
+  it('DSH proxy rejects cross-origin writes, strips client credentials and spoofed x-domon-* headers, and forces private no-store', async () => {
+    const app = createDomonAuthApp();
+    let dshCalls = 0;
+    let capturedHeaders: Headers | null = null;
+    const envWithDsh = {
+      ...env,
+      DSH_ENABLED: '1',
+      DSH_PLATFORM_SERVICE: {
+        async fetch(input: RequestInfo | URL): Promise<Response> {
+          dshCalls += 1;
+          const req = input instanceof Request ? input : new Request(input);
+          capturedHeaders = new Headers(req.headers);
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: {
+              'content-type': 'application/json',
+              'cache-control': 'public, max-age=3600',
+            },
+          });
+        },
+        connect(): never {
+          throw new Error('connect not used');
+        },
+      },
+    };
+
+    const crossOriginApi = await app.fetch(
+      new Request('https://domon.test/api/dsh/threads', {
+        method: 'POST',
+        headers: { Origin: 'https://evil.test', 'content-type': 'application/json' },
+        body: '{}',
+      }),
+      envWithDsh,
+      {} as ExecutionContext,
+    );
+    expect(crossOriginApi.status).toBe(403);
+    expect(await crossOriginApi.json()).toEqual({ error: 'CROSS_ORIGIN_FORBIDDEN' });
+
+    const crossSiteUi = await app.fetch(
+      new Request('https://domon.test/dsh/app', {
+        method: 'POST',
+        headers: { 'Sec-Fetch-Site': 'cross-site' },
+      }),
+      envWithDsh,
+      {} as ExecutionContext,
+    );
+    expect(crossSiteUi.status).toBe(403);
+    expect(await crossSiteUi.json()).toEqual({ error: 'CROSS_ORIGIN_FORBIDDEN' });
+
+    const directRouterCrossOrigin = await dshRouter.fetch(
+      new Request('https://domon.test/api/dsh/threads', {
+        method: 'POST',
+        headers: { Origin: 'https://evil.test' },
+      }),
+      envWithDsh,
+      {} as ExecutionContext,
+    );
+    expect(directRouterCrossOrigin.status).toBe(403);
+    expect(dshCalls).toBe(0);
+
+    const signUpRes = await app.fetch(
+      new Request('https://domon.test/api/auth/sign-up/email', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          Origin: 'https://domon.test',
+          'CF-Connecting-IP': '198.51.100.218',
+        },
+        body: JSON.stringify({
+          email: `dsh-proxy-guard-${Date.now()}@domon.test`,
+          password: 'DshProxyGuardPass!2026',
+          name: 'DSH Proxy Guard',
+        }),
+      }),
+      envWithDsh,
+      {} as ExecutionContext,
+    );
+    expect(signUpRes.status).toBe(200);
+    const setCookie = signUpRes.headers.get('set-cookie');
+    expect(setCookie).toBeTruthy();
+    const cookiePair = setCookie!.split(';')[0]!;
+    const signUpBody = (await signUpRes.json()) as { user: { id: string } };
+
+    const proxyRes = await app.fetch(
+      new Request('https://domon.test/api/dsh/threads', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://domon.test',
+          Cookie: cookiePair,
+          'x-aiapp-session': 'spoofed-session',
+          'x-csrf-token': 'spoofed-csrf',
+          'x-domon-admin': '1',
+          'x-domon-dsh-user': 'spoofed-user',
+          'x-custom-trace': 'keep-me',
+        },
+        body: '{"title":"hello"}',
+      }),
+      envWithDsh,
+      {} as ExecutionContext,
+    );
+    expect(proxyRes.status).toBe(200);
+    expect(proxyRes.headers.get('cache-control')).toBe('private, no-store');
+    expect(dshCalls).toBe(1);
+    expect(capturedHeaders).not.toBeNull();
+    expect(capturedHeaders!.get('cookie')).toBeNull();
+    expect(capturedHeaders!.get('authorization')).toBeNull();
+    expect(capturedHeaders!.get('x-aiapp-session')).toBeNull();
+    expect(capturedHeaders!.get('x-csrf-token')).toBeNull();
+    expect(capturedHeaders!.get('x-domon-admin')).toBeNull();
+    expect(capturedHeaders!.get('x-domon-dsh-user')).toBe(signUpBody.user.id);
+    expect(capturedHeaders!.get('x-domon-dsh-session')).toBeTruthy();
+    expect(capturedHeaders!.get('x-domon-dsh-session-expires-at')).toMatch(/^\d+$/);
+    expect(capturedHeaders!.get('x-domon-request-id')).toBeTruthy();
+    expect(capturedHeaders!.get('x-custom-trace')).toBe('keep-me');
+  });
 });

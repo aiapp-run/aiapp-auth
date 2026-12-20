@@ -1,5 +1,11 @@
 import { Hono, type Handler } from 'hono';
-import { buildTimeoutSignal, computeWeakEtag, jsonNoStoreResponse, matchesIfNoneMatch } from '../lib/request-guards';
+import {
+  buildTimeoutSignal,
+  computeWeakEtag,
+  isCrossSiteFetch,
+  jsonNoStoreResponse,
+  matchesIfNoneMatch,
+} from '../lib/request-guards';
 import type { AuthRouteEnv } from '../lib/web-session';
 import { resolveUser } from '../middleware/auth-guard';
 
@@ -46,10 +52,18 @@ dshRouter.get('/api/usage/ai-policy', async (c) => {
 });
 
 const DSH_PROXY_TIMEOUT_MS = 30_000;
+const DSH_STRIPPED_CLIENT_HEADERS = ['cookie', 'authorization', 'x-aiapp-session', 'x-csrf-token'] as const;
 
 const handleDsh: Handler<AuthRouteEnv> = async (c) => {
   if (c.env.DSH_ENABLED !== '1' || !c.env.DSH_PLATFORM_SERVICE) {
     return jsonNoStoreResponse({ error: 'NOT_FOUND' }, 404);
+  }
+  const upstreamUrl = new URL(c.req.url);
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+    const reqOrigin = c.req.header('origin');
+    if (isCrossSiteFetch(c.req.header('sec-fetch-site')) || (reqOrigin !== undefined && reqOrigin !== upstreamUrl.origin)) {
+      return jsonNoStoreResponse({ error: 'CROSS_ORIGIN_FORBIDDEN' }, 403);
+    }
   }
   const user = await resolveUser(c);
   const sessionId = c.get('sessionId');
@@ -58,12 +72,19 @@ const handleDsh: Handler<AuthRouteEnv> = async (c) => {
     return jsonNoStoreResponse({ error: 'AUTHENTICATION_REQUIRED' }, 401);
   }
   try {
-    const upstreamUrl = new URL(c.req.url);
     const headers = new Headers(c.req.raw.headers);
+    for (const name of DSH_STRIPPED_CLIENT_HEADERS) {
+      headers.delete(name);
+    }
+    for (const name of Array.from(headers.keys())) {
+      if (name.toLowerCase().startsWith('x-domon-')) {
+        headers.delete(name);
+      }
+    }
     headers.set('x-domon-dsh-user', user.id);
     headers.set('x-domon-dsh-session', sessionId);
     headers.set('x-domon-dsh-session-expires-at', String(expiresAt));
-    headers.set('x-domon-request-id', c.get('requestId'));
+    headers.set('x-domon-request-id', c.get('requestId') ?? crypto.randomUUID());
     const init: RequestInit = {
       method: c.req.method,
       headers,
@@ -73,9 +94,19 @@ const handleDsh: Handler<AuthRouteEnv> = async (c) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.raw.body) {
       init.body = c.req.raw.body;
     }
-    return await c.env.DSH_PLATFORM_SERVICE.fetch(
+    const upstreamRes = await c.env.DSH_PLATFORM_SERVICE.fetch(
       new Request(`https://dsh.internal${upstreamUrl.pathname}${upstreamUrl.search}`, init),
     );
+    if (upstreamRes.status === 101) {
+      return upstreamRes;
+    }
+    const responseHeaders = new Headers(upstreamRes.headers);
+    responseHeaders.set('Cache-Control', 'private, no-store');
+    return new Response(upstreamRes.body, {
+      status: upstreamRes.status,
+      statusText: upstreamRes.statusText,
+      headers: responseHeaders,
+    });
   } catch {
     return jsonNoStoreResponse({ error: 'DSH_UNAVAILABLE' }, 503, {
       'Cache-Control': 'private, no-store',
