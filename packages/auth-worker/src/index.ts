@@ -329,7 +329,27 @@ function resolveAuthLegalLocale(reqUrl: URL, acceptLangHeader: string | undefine
   return (acceptLangHeader ?? '').toLowerCase().includes('zh') ? 'zh-CN' : 'en';
 }
 
-function renderAuthLegalHtml(kind: 'terms' | 'privacy', brandName: string, locale: 'zh-CN' | 'en'): string {
+function resolveAuthCanonicalOrigin(reqUrl: URL, configuredBaseUrl?: string): string {
+  const raw = typeof configuredBaseUrl === 'string' ? configuredBaseUrl.trim() : '';
+  if (raw.length > 0 && !/[\u0000-\u001f\u007f]/.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.username === '' && parsed.password === '') {
+        return parsed.origin;
+      }
+    } catch {
+      // fall through to request origin
+    }
+  }
+  return reqUrl.origin;
+}
+
+function renderAuthLegalHtml(
+  kind: 'terms' | 'privacy',
+  brandName: string,
+  locale: 'zh-CN' | 'en',
+  canonicalUrl: string,
+): string {
   const isZh = locale === 'zh-CN';
   const title =
     kind === 'terms'
@@ -348,6 +368,8 @@ function renderAuthLegalHtml(kind: 'terms' | 'privacy', brandName: string, local
       : isZh
         ? `${brandName} 仅在身份验证、会话安全与应用授权确认所需的最小范围内处理账号邮箱、会话标识及授权记录，不出售个人数据。依据 GDPR 与 PIPL 原则，您可在账户设置中撤销已授权应用或联系站点管理员申请导出及删除账户数据。`
         : `${brandName} processes only the minimum account email, session identifiers, and authorization records required for sign-in, session security, and app consent, and never sells personal data. Consistent with GDPR and PIPL principles, you may revoke app authorizations in account settings or contact the site administrator for data export or erasure.`;
+  const escapedDesc = escapeLegalHtml(body.slice(0, 200));
+  const escapedCanonical = escapeLegalHtml(canonicalUrl);
   const backLabel = isZh ? '← 返回登录' : '← Back to Sign In';
   const otherHref = kind === 'terms' ? `/privacy?lang=${locale}` : `/terms?lang=${locale}`;
   const otherLabel =
@@ -360,6 +382,15 @@ function renderAuthLegalHtml(kind: 'terms' | 'privacy', brandName: string, local
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${heading}</title>
+  <meta name="description" content="${escapedDesc}" />
+  <link rel="canonical" href="${escapedCanonical}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="${heading}" />
+  <meta property="og:description" content="${escapedDesc}" />
+  <meta property="og:url" content="${escapedCanonical}" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="${heading}" />
+  <meta name="twitter:description" content="${escapedDesc}" />
   <style>
     :root { color-scheme: light dark; }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; max-width: 720px; margin-inline: auto; padding: 36px 20px; line-height: 1.7; background: #f8fafc; color: #0f172a; }
@@ -404,12 +435,15 @@ function renderAuthLegalHtml(kind: 'terms' | 'privacy', brandName: string, local
       const rawName = c.env.AUTH_BRAND_NAME?.trim() ?? '';
       const brandName = rawName.length > 0 && rawName.length <= 80 ? rawName : 'AI App Auth';
       const locale = resolveAuthLegalLocale(reqUrl, c.req.header('accept-language'));
-      const html = renderAuthLegalHtml(legalKind, brandName, locale);
+      const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL);
+      const canonicalUrl = `${canonicalOrigin}/${legalKind}`;
+      const html = renderAuthLegalHtml(legalKind, brandName, locale, canonicalUrl);
       const headers: Record<string, string> = {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'public, max-age=300',
+        link: `<${canonicalUrl}>; rel="canonical"`,
         vary: 'Accept-Language',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       };
       return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(html, 200, headers);
     });

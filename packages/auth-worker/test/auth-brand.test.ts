@@ -103,11 +103,35 @@ describe('GET /api/auth/brand white-label configuration', () => {
       );
       expect(zhRes.status).toBe(200);
       expect(zhRes.headers.get('vary')).toBe('Accept-Language');
+      expect(zhRes.headers.get('link')).toBe(`<https://domon.test${path}>; rel="canonical"`);
+      expect(zhRes.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
       const zhHtml = await zhRes.text();
       expect(zhHtml).toContain('<html lang="zh-CN">');
+      expect(zhHtml).toContain(`<link rel="canonical" href="https://domon.test${path}" />`);
+      expect(zhHtml).toContain('<meta name="description"');
+      expect(zhHtml).toContain('<meta property="og:title"');
+      expect(zhHtml).toContain('<meta property="og:description"');
+      expect(zhHtml).toContain(`<meta property="og:url" content="https://domon.test${path}" />`);
+      expect(zhHtml).toContain('<meta name="twitter:card" content="summary" />');
       expect(zhHtml).toContain('Acme Identity');
       expect(zhHtml).toContain('href="/auth?lang=zh-CN"');
       expect(zhHtml).toContain(`href="${path}?lang=en"`);
+
+      const customOriginRes = await worker.fetch(
+        new Request(`https://auth.example${path}`),
+        { ...customEnv, PUBLIC_BASE_URL: 'https://id.acme.example/' },
+        ctx,
+      );
+      expect(customOriginRes.status).toBe(200);
+      expect(customOriginRes.headers.get('link')).toBe(`<https://id.acme.example${path}>; rel="canonical"`);
+
+      const fallbackOriginRes = await worker.fetch(
+        new Request(`https://auth.example${path}`, { method: 'HEAD' }),
+        { ...customEnv, PUBLIC_BASE_URL: '' },
+        ctx,
+      );
+      expect(fallbackOriginRes.status).toBe(200);
+      expect(fallbackOriginRes.headers.get('link')).toBe(`<https://auth.example${path}>; rel="canonical"`);
 
       const enRes = await worker.fetch(
         new Request(`https://auth.example${path}?lang=en`),
