@@ -33,6 +33,7 @@ var client_exports = {};
 __export(client_exports, {
   DshSsoSidebarFooterAction: () => DshSsoSidebarFooterAction,
   apply: () => apply,
+  buildLoginHref: () => buildLoginHref,
   inject: () => inject,
   name: () => name
 });
@@ -51,7 +52,8 @@ function buildLoginHref(loginUrl) {
   if (typeof window === "undefined") return loginUrl;
   const returnTo = `${window.location.pathname}${window.location.search}`;
   const sep = loginUrl.includes("?") ? "&" : "?";
-  return `${loginUrl}${sep}return_to=${encodeURIComponent(returnTo || "/")}`;
+  const lang = isZhLocale() ? "zh-CN" : "en";
+  return `${loginUrl}${sep}return_to=${encodeURIComponent(returnTo || "/")}&lang=${lang}`;
 }
 function renderLegalLinksRow(zh) {
   const lang = zh ? "zh-CN" : "en";

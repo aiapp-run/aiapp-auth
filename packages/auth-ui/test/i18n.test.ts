@@ -73,6 +73,24 @@ describe('auth-ui i18n', () => {
 
     assert.equal(
       resolveInitialAuthLocale({
+        search: '?ui_locales=zh-CN+en',
+        cookie: 'aiapp_locale=en',
+        languages: ['en-US'],
+      }),
+      'zh-CN',
+    );
+
+    assert.equal(
+      resolveInitialAuthLocale({
+        search: '?lang=en&ui_locales=zh-CN',
+        cookie: 'aiapp_locale=zh-CN',
+        languages: ['zh-CN'],
+      }),
+      'en',
+    );
+
+    assert.equal(
+      resolveInitialAuthLocale({
         search: '',
         cookie: '',
         storage: { getItem: () => null },

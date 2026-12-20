@@ -50,7 +50,9 @@ export function resolveInitialAuthLocale(input?: {
   if (search) {
     try {
       const params = new URLSearchParams(search);
-      const fromQuery = normalizeAuthLocale(params.get('lang') ?? params.get('locale'));
+      const rawUiLocales = params.get('ui_locales');
+      const firstUiLocale = rawUiLocales !== null ? (rawUiLocales.trim().split(/\s+/)[0] ?? null) : null;
+      const fromQuery = normalizeAuthLocale(params.get('lang') ?? params.get('locale') ?? firstUiLocale);
       if (fromQuery !== null) return fromQuery;
     } catch {
       // ignore malformed query
