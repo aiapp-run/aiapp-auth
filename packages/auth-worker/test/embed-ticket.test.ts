@@ -664,5 +664,58 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
     );
     expect(redeemAfterSignOut.status).toBe(401);
     expect(await redeemAfterSignOut.json()).toEqual({ ok: false, error: 'invalid_or_replayed_ticket' });
+
+    const redeemUnknownField = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-aiapp-embed-redeem-secret': REDEEM_SECRET },
+        body: JSON.stringify({ ticket: 'etk_dummy1234567890', extra: true }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(redeemUnknownField.status).toBe(400);
+    expect(await redeemUnknownField.json()).toEqual({ ok: false, error: 'invalid_request' });
+
+    const signInRes2 = await SELF.fetch('https://domon.test/api/auth/sign-in/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://domon.test',
+        'cf-connecting-ip': testIp,
+      },
+      body: JSON.stringify({ email, password: 'EmbedTicketPass123!' }),
+    });
+    expect(signInRes2.status).toBe(200);
+    const cookie3 = extractCookieHeader(signInRes2.headers.getSetCookie());
+
+    const issueRes3 = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket', {
+        method: 'POST',
+        headers: { Cookie: cookie3, Origin: 'https://domon.test' },
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(issueRes3.status).toBe(200);
+    const { ticket: ticket3 } = (await issueRes3.json()) as { ticket: string };
+
+    const betterAuthSignOutRes = await SELF.fetch('https://domon.test/api/auth/sign-out', {
+      method: 'POST',
+      headers: { Cookie: cookie3, Origin: 'https://domon.test', 'cf-connecting-ip': testIp },
+    });
+    expect(betterAuthSignOutRes.status).toBe(200);
+
+    const redeemAfterBetterAuthSignOut = await app.fetch(
+      new Request('https://domon.test/api/auth/embed-ticket/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-aiapp-embed-redeem-secret': REDEEM_SECRET },
+        body: JSON.stringify({ ticket: ticket3 }),
+      }),
+      envWithSecret,
+      createExecutionContext(),
+    );
+    expect(redeemAfterBetterAuthSignOut.status).toBe(401);
+    expect(await redeemAfterBetterAuthSignOut.json()).toEqual({ ok: false, error: 'invalid_or_replayed_ticket' });
   });
 });

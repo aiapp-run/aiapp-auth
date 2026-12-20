@@ -13,6 +13,7 @@ import { appOAuthEnabled, appOAuthProvider } from './lib/oauth-provider';
 import { assertManagedAppOAuthRequest, synthesizeFirstPartyOAuthConsent } from './lib/managed-clients';
 import { resolveRecoveryEmailLocale, sendAuthRecoveryEmail } from './lib/recovery-email';
 import { isCrossSiteFetch, isLoopbackHostname } from './lib/request-guards';
+import { deleteUserEmbedTickets } from './lib/web-session';
 
 const PUBLIC_SUFFIX_DISALLOWED = new Set(['localhost', 'com', 'net', 'org', 'io', 'run', 'local']);
 
@@ -186,6 +187,7 @@ export function createAuth(
                 .delete(schema.appOauthRefreshTokens)
                 .where(eq(schema.appOauthRefreshTokens.sessionId, session.id)),
             ]);
+            await deleteUserEmbedTickets(env.DATABASE, session.userId);
             if (dshSessionRevocationEnabled(env)) {
               try {
                 await revokeDshSession(env, session.userId, session.id);

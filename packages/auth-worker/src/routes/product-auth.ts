@@ -193,6 +193,7 @@ productAuthRouter.post(
 
 const EMBED_TICKET_TTL_MS = 60_000;
 const EMBED_AUDIENCE_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const EMBED_REDEEM_ALLOWED_KEYS = new Set(['ticket', 'audience', 'client_id', 'client_secret']);
 const ensuredEmbedTicketDbs = new WeakSet<D1Database>();
 
 function parseOptionalEmbedAudience(raw: unknown): { ok: true; audience: string | null } | { ok: false } {
@@ -489,6 +490,9 @@ productAuthRouter.post('/api/auth/embed-ticket/redeem', authBodyLimit, async (c)
     return jsonNoStoreResponse({ ok: false, error: 'invalid_request' }, 400);
   }
   const body = parsedBody.value;
+  if (Object.getOwnPropertyNames(body).some((key) => !EMBED_REDEEM_ALLOWED_KEYS.has(key))) {
+    return jsonNoStoreResponse({ ok: false, error: 'invalid_request' }, 400);
+  }
   const caller = await verifyEmbedRedeemCaller(c, body);
   if (!caller.ok) {
     return jsonNoStoreResponse({ ok: false, error: 'unauthorized_redeemer' }, 401);
