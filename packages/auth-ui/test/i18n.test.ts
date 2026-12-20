@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   AUTH_MESSAGES,
   normalizeAuthLocale,
   resolveInitialAuthLocale,
 } from '../src/lib/i18n.ts';
+
+const AUTH_UI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('auth-ui i18n', () => {
   it('maintains 1:1 key and placeholder parity between en and zh-CN', () => {
@@ -98,5 +103,15 @@ describe('auth-ui i18n', () => {
       }),
       'en',
     );
+  });
+
+  it('built dist bundle includes OIDC ui_locales query parsing', () => {
+    const distHtmlPath = join(AUTH_UI_ROOT, 'dist', 'index.html');
+    if (!existsSync(distHtmlPath)) return;
+    const distHtml = readFileSync(distHtmlPath, 'utf8');
+    const match = /src="[^"]*\/(assets\/[^"]+\.js)"/.exec(distHtml);
+    assert.ok(match && match[1], 'expected entry script tag in dist/index.html');
+    const jsBundle = readFileSync(join(AUTH_UI_ROOT, 'dist', match[1]), 'utf8');
+    assert.match(jsBundle, /ui_locales/);
   });
 });

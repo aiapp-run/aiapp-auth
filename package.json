@@ -17,6 +17,6 @@
     "test": "pnpm run test:ui && pnpm run test:dsh-auth && pnpm run test:worker",
     "test:ui": "pnpm --filter @aiapp-run/auth-ui run test",
     "test:dsh-auth": "pnpm --filter @aiapp-run/dsh-auth run test",
-    "test:worker": "pnpm --filter @aiapp-run/auth-worker exec vitest run --maxWorkers=1 --fileParallelism=false"
+    "test:worker": "pnpm --filter @aiapp-run/auth-worker run test"
   }
 }
