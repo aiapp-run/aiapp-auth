@@ -219,4 +219,7 @@ test('@aiapp-run/dsh-auth client bundle loads via __ModuleLoader__ and registers
   assert.equal(registered[0]?.component, loadedExports.DshSsoSidebarFooterAction);
   if (typeof effectCleanup === 'function') effectCleanup();
   assert.equal(disposed, true);
+  assert.ok(clientCode.includes('dsh-sso-legal-links'));
+  assert.ok(clientCode.includes('/terms?lang='));
+  assert.ok(clientCode.includes('/privacy?lang='));
 });

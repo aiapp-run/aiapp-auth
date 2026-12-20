@@ -53,6 +53,48 @@ function buildLoginHref(loginUrl) {
   const sep = loginUrl.includes("?") ? "&" : "?";
   return `${loginUrl}${sep}return_to=${encodeURIComponent(returnTo || "/")}`;
 }
+function renderLegalLinksRow(zh) {
+  const lang = zh ? "zh-CN" : "en";
+  const linkStyle = {
+    color: "inherit",
+    opacity: 0.75,
+    textDecoration: "underline",
+    fontSize: "11px"
+  };
+  return h(
+    "div",
+    {
+      "data-testid": "dsh-sso-legal-links",
+      style: {
+        display: "flex",
+        justifyContent: "center",
+        gap: "10px",
+        flexWrap: "wrap",
+        padding: "0 4px"
+      }
+    },
+    h(
+      "a",
+      {
+        href: `/terms?lang=${lang}`,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        style: linkStyle
+      },
+      zh ? "\u670D\u52A1\u6761\u6B3E" : "Terms"
+    ),
+    h(
+      "a",
+      {
+        href: `/privacy?lang=${lang}`,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        style: linkStyle
+      },
+      zh ? "\u9690\u79C1\u653F\u7B56" : "Privacy"
+    )
+  );
+}
 function DshSsoSidebarFooterAction() {
   const [session, setSession] = React.useState({
     loading: true,
@@ -124,73 +166,97 @@ function DshSsoSidebarFooterAction() {
     return h(
       "div",
       {
-        "data-testid": "dsh-sso-footer",
         style: {
           display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "8px",
-          width: "100%",
-          padding: "6px 8px",
-          borderRadius: "8px",
-          fontSize: "13px"
+          flexDirection: "column",
+          gap: "6px",
+          width: "100%"
         }
       },
       h(
-        "span",
+        "div",
         {
+          "data-testid": "dsh-sso-footer",
           style: {
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-            fontWeight: 500
-          },
-          title: label
-        },
-        label
-      ),
-      h(
-        "button",
-        {
-          type: "button",
-          disabled: busy,
-          onClick: handleSignOut,
-          "data-testid": "dsh-sso-logout-button",
-          style: {
-            border: "1px solid currentColor",
-            background: "transparent",
-            color: "inherit",
-            borderRadius: "6px",
-            padding: "4px 8px",
-            fontSize: "12px",
-            cursor: busy ? "wait" : "pointer",
-            flexShrink: 0
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            width: "100%",
+            padding: "6px 8px",
+            borderRadius: "8px",
+            fontSize: "13px"
           }
         },
-        zh ? "\u9000\u51FA\u767B\u5F55" : "Sign out"
-      )
+        h(
+          "span",
+          {
+            style: {
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              fontWeight: 500
+            },
+            title: label
+          },
+          label
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            disabled: busy,
+            onClick: handleSignOut,
+            "data-testid": "dsh-sso-logout-button",
+            style: {
+              border: "1px solid currentColor",
+              background: "transparent",
+              color: "inherit",
+              borderRadius: "6px",
+              padding: "4px 8px",
+              fontSize: "12px",
+              cursor: busy ? "wait" : "pointer",
+              flexShrink: 0
+            }
+          },
+          zh ? "\u9000\u51FA\u767B\u5F55" : "Sign out"
+        )
+      ),
+      renderLegalLinksRow(zh)
     );
   }
   return h(
-    "button",
+    "div",
     {
-      type: "button",
-      disabled: session.loading,
-      onClick: handleSignIn,
-      "data-testid": "dsh-sso-login-button",
       style: {
-        width: "100%",
-        padding: "8px 12px",
-        borderRadius: "8px",
-        border: "1px solid currentColor",
-        background: "transparent",
-        color: "inherit",
-        fontSize: "13px",
-        fontWeight: 500,
-        cursor: "pointer"
+        display: "flex",
+        flexDirection: "column",
+        gap: "6px",
+        width: "100%"
       }
     },
-    zh ? "SSO \u767B\u5F55" : "Sign in with SSO"
+    h(
+      "button",
+      {
+        type: "button",
+        disabled: session.loading,
+        onClick: handleSignIn,
+        "data-testid": "dsh-sso-login-button",
+        style: {
+          width: "100%",
+          padding: "8px 12px",
+          borderRadius: "8px",
+          border: "1px solid currentColor",
+          background: "transparent",
+          color: "inherit",
+          fontSize: "13px",
+          fontWeight: 500,
+          cursor: "pointer"
+        }
+      },
+      zh ? "SSO \u767B\u5F55" : "Sign in with SSO"
+    ),
+    renderLegalLinksRow(zh)
   );
 }
 function apply(ctx) {
