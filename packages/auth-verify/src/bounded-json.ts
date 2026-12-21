@@ -58,6 +58,7 @@ export async function fetchAuthUiResponse(
   }
   const res = await fetch(url, {
     credentials: 'same-origin',
+    cache: 'no-store',
     redirect: 'manual',
     ...init,
     signal,

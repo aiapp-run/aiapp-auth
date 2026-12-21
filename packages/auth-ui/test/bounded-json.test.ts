@@ -175,6 +175,7 @@ describe('readBoundedJsonResponse', () => {
 
       globalThis.fetch = (async (_input, init) => {
         assert.equal(init?.credentials, 'same-origin');
+        assert.equal(init?.cache, 'no-store');
         assert.equal(init?.redirect, 'manual');
         assert.ok(init?.signal instanceof AbortSignal);
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
