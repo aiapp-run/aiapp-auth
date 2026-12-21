@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession, signIn, signOut, signUp } from '../lib/auth-client';
-import { fetchAuthBrand, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
+import { fetchAuthBrand, localizeAuthBrandSubtitle, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { fetchBoundedJson, sanitizeUiErrorMessage } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
 import { authLocale, t } from '../lib/i18n';
@@ -170,7 +170,7 @@ async function decide(accept: boolean) {
         <span class="domon-auth-brand-mark" aria-hidden="true">{{ brandInitial }}</span>
         <div class="domon-auth-brand-text">
           <h1 id="app-auth-title">{{ brand.name }}</h1>
-          <span class="domon-auth-subtitle">{{ brand.subtitle }}</span>
+          <span class="domon-auth-subtitle">{{ localizeAuthBrandSubtitle(brand.subtitle, authLocale) }}</span>
         </div>
       </div>
 

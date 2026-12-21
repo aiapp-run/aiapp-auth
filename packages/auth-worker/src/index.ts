@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { createAuth } from './auth';
 import type { DomonAuthBindings } from './env';
-import { resolveAuthBrandPayload } from './lib/brand';
+import { resolveAuthBrandPayload, resolveAuthCanonicalOrigin } from './lib/brand';
 import { appOAuthAuthResponse } from './lib/oauth-provider';
 import {
   acceptsMediaType,
@@ -329,21 +329,6 @@ function resolveAuthLegalLocale(
   const fromCookie = readAuthLocaleCookie(cookieHeader);
   if (fromCookie !== null) return fromCookie;
   return (acceptLangHeader ?? '').toLowerCase().includes('zh') ? 'zh-CN' : 'en';
-}
-
-function resolveAuthCanonicalOrigin(reqUrl: URL, configuredBaseUrl?: string): string {
-  const raw = typeof configuredBaseUrl === 'string' ? configuredBaseUrl.trim() : '';
-  if (raw.length > 0 && !/[\u0000-\u001f\u007f]/.test(raw)) {
-    try {
-      const parsed = new URL(raw);
-      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.username === '' && parsed.password === '') {
-        return parsed.origin;
-      }
-    } catch {
-      // fall through to request origin
-    }
-  }
-  return reqUrl.origin;
 }
 
 function renderAuthLegalHtml(

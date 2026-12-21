@@ -7,7 +7,7 @@ import {
   notAcceptableResponse,
   readBoundedTextResponse,
 } from '../lib/request-guards';
-import { resolveAuthBrandPayload, stampAuthUiBrandHtml } from '../lib/brand';
+import { resolveAuthBrandPayload, resolveAuthCanonicalOrigin, stampAuthUiBrandHtml } from '../lib/brand';
 import type { AuthRouteEnv } from '../lib/web-session';
 
 export const ACCOUNT_PANELS = [
@@ -229,12 +229,14 @@ function buildSanitizedAssetRequest(targetUrl: URL, incoming: Request): Request 
       await cancelResponseBody(assetRes);
       return jsonNoStoreResponse({ error: 'AUTH_UI_INDEX_MISSING', status: assetRes.status }, 503);
     }
+    const canonicalUrl = `${resolveAuthCanonicalOrigin(url, c.env.PUBLIC_BASE_URL)}${url.pathname}`;
     const headers = new Headers(assetRes.headers);
     headers.set('Content-Type', 'text/html; charset=utf-8');
     headers.set('Cache-Control', 'private, no-store');
     headers.set('Content-Security-Policy', AUTH_UI_CSP);
     headers.set('Referrer-Policy', 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
+    headers.set('Link', `<${canonicalUrl}>; rel="canonical"`);
     headers.delete('Content-Length');
     headers.delete('Content-Encoding');
     headers.delete('ETag');
@@ -246,7 +248,7 @@ function buildSanitizedAssetRequest(targetUrl: URL, incoming: Request): Request 
     if (!htmlRead.ok) {
       return jsonNoStoreResponse({ error: 'AUTH_UI_INDEX_UNAVAILABLE' }, 502);
     }
-    const stampedHtml = stampAuthUiBrandHtml(htmlRead.text, resolveAuthBrandPayload(c.env));
+    const stampedHtml = stampAuthUiBrandHtml(htmlRead.text, resolveAuthBrandPayload(c.env), canonicalUrl);
     return new Response(stampedHtml, {
       status: 200,
       headers,

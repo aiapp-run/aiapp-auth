@@ -113,3 +113,15 @@ export function localizedBrandLegalUrl(rawUrl: string, locale: string): string {
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}lang=zh-CN${hash}`;
 }
+
+const KNOWN_SUBTITLE_ZH: Readonly<Record<string, string>> = {
+  'Open AI App Identity & OAuth2': '开放 AI 应用身份认证与 OAuth2',
+  'DomonAI Account & OAuth2': 'DomonAI 账号与 OAuth2 认证',
+};
+
+export function localizeAuthBrandSubtitle(subtitle: string, locale: string): string {
+  if (!locale.toLowerCase().startsWith('zh')) {
+    return subtitle;
+  }
+  return KNOWN_SUBTITLE_ZH[subtitle] ?? subtitle;
+}

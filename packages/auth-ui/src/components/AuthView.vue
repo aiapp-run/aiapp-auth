@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession, signIn, signUp } from '../lib/auth-client';
-import { fetchAuthBrand, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
+import { fetchAuthBrand, localizeAuthBrandSubtitle, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { sanitizeUiErrorMessage } from '../lib/bounded-json';
 import { authLocale, t } from '../lib/i18n';
 import { entryRedirectTarget, navigateToTarget, redirectFromLocation } from '../lib/redirect';
@@ -101,7 +101,7 @@ async function submit() {
         <span class="domon-auth-brand-mark" aria-hidden="true">{{ brand.name.trim().slice(0, 1).toUpperCase() || 'A' }}</span>
         <div class="domon-auth-brand-text">
           <h1 id="domon-auth-title">{{ brand.name }}</h1>
-          <span class="domon-auth-subtitle">{{ brand.subtitle }}</span>
+          <span class="domon-auth-subtitle">{{ localizeAuthBrandSubtitle(brand.subtitle, authLocale) }}</span>
         </div>
       </div>
       <div class="domon-auth-tabs" role="tablist">

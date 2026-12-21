@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_AUTH_BRAND,
   fetchAuthBrand,
+  localizeAuthBrandSubtitle,
   localizedBrandLegalUrl,
   parseAuthBrandPayload,
   readInitialAuthBrand,
@@ -191,4 +192,11 @@ test('fetchAuthBrand preserves SSR-stamped brand fallback when /api/auth/brand f
       value: originalDocument,
     });
   }
+});
+
+test('localizeAuthBrandSubtitle translates default and DomonAI OAuth2 subtitles for zh locales', () => {
+  assert.equal(localizeAuthBrandSubtitle('Open AI App Identity & OAuth2', 'zh-CN'), '开放 AI 应用身份认证与 OAuth2');
+  assert.equal(localizeAuthBrandSubtitle('DomonAI Account & OAuth2', 'zh-CN'), 'DomonAI 账号与 OAuth2 认证');
+  assert.equal(localizeAuthBrandSubtitle('DomonAI Account & OAuth2', 'en'), 'DomonAI Account & OAuth2');
+  assert.equal(localizeAuthBrandSubtitle('Custom Org Auth', 'zh-CN'), 'Custom Org Auth');
 });

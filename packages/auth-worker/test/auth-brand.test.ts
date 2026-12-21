@@ -208,12 +208,15 @@ describe('GET /api/auth/brand white-label configuration', () => {
       accentColor: '#243B5A',
       termsUrl: 'https://domon.ai/terms',
     };
-    const once = stampAuthUiBrandHtml(baseHtml, brand);
+    const once = stampAuthUiBrandHtml(baseHtml, brand, 'https://auth.domon.ai/auth/login');
     expect(once).toContain('<title>Domon $&amp; &lt;AI&gt;</title>');
     expect(once).toContain('<meta name="aiapp-auth-brand" content="{&quot;name&quot;:&quot;Domon $&amp; &lt;AI&gt;&quot;');
+    expect(once).toContain('<meta name="description" content="Domon $&amp; &lt;AI&gt; — DomonAI Account &amp; OAuth2" />');
+    expect(once).toContain('<meta name="robots" content="noindex, nofollow" />');
+    expect(once).toContain('<link rel="canonical" href="https://auth.domon.ai/auth/login" />');
     expect(once).not.toContain('<title>AI App Auth</title>');
 
-    const twice = stampAuthUiBrandHtml(once, brand);
+    const twice = stampAuthUiBrandHtml(once, brand, 'https://auth.domon.ai/auth/login');
     expect(twice).toBe(once);
   });
 
@@ -237,11 +240,15 @@ describe('GET /api/auth/brand white-label configuration', () => {
     expect(getRes.status).toBe(200);
     expect(getRes.headers.get('content-length')).toBeNull();
     expect(getRes.headers.get('etag')).toBeNull();
+    expect(getRes.headers.get('link')).toBe('<https://domon.test/auth/login>; rel="canonical"');
     const html = await getRes.text();
     expect(html).toContain('<title>Domon AI</title>');
     expect(html).toContain('<meta name="aiapp-auth-brand" content="');
     expect(html).toContain('&quot;name&quot;:&quot;Domon AI&quot;');
     expect(html).toContain('&quot;subtitle&quot;:&quot;DomonAI Account &amp; OAuth2&quot;');
+    expect(html).toContain('<meta name="description" content="Domon AI — DomonAI Account &amp; OAuth2" />');
+    expect(html).toContain('<meta name="robots" content="noindex, nofollow" />');
+    expect(html).toContain('<link rel="canonical" href="https://domon.test/auth/login" />');
 
     const headRes = await worker.fetch(
       new Request('https://auth.domon.ai/auth/login', {
@@ -254,6 +261,7 @@ describe('GET /api/auth/brand white-label configuration', () => {
     expect(headRes.status).toBe(200);
     expect(headRes.headers.get('content-length')).toBeNull();
     expect(headRes.headers.get('etag')).toBeNull();
+    expect(headRes.headers.get('link')).toBe('<https://domon.test/auth/login>; rel="canonical"');
     expect(await headRes.text()).toBe('');
   });
 
