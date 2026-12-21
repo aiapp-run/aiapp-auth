@@ -3,7 +3,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, parseAuthBrandPayload } from '../src/lib/brand.ts';
+import {
+  DEFAULT_AUTH_BRAND,
+  fetchAuthBrand,
+  localizedBrandLegalUrl,
+  parseAuthBrandPayload,
+  readInitialAuthBrand,
+} from '../src/lib/brand.ts';
 
 const AUTH_UI_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -93,4 +99,96 @@ test('localizedBrandLegalUrl preserves ?lang=zh-CN for same-origin legal links o
   assert.equal(localizedBrandLegalUrl('/terms?lang=en', 'zh-CN'), '/terms?lang=en');
   assert.equal(localizedBrandLegalUrl('/terms', 'en'), '/terms');
   assert.equal(localizedBrandLegalUrl('https://domon.ai/privacy', 'zh-CN'), 'https://domon.ai/privacy');
+});
+
+test('readInitialAuthBrand reads SSR-stamped meta synchronously and all views initialize from it', () => {
+  assert.deepEqual(readInitialAuthBrand(), DEFAULT_AUTH_BRAND);
+
+  const originalDocument = globalThis.document;
+  try {
+    const stamped = {
+      name: 'DomonAI',
+      subtitle: 'DomonAI Account & OAuth2',
+      accentColor: '#243B5A',
+      termsUrl: 'https://domon.ai/terms',
+    };
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        querySelector(selector: string) {
+          if (selector !== 'meta[name="aiapp-auth-brand"]') return null;
+          return {
+            getAttribute(name: string) {
+              return name === 'content' ? JSON.stringify(stamped) : null;
+            },
+          };
+        },
+      },
+    });
+    assert.deepEqual(readInitialAuthBrand(), stamped);
+
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        querySelector() {
+          return {
+            getAttribute() {
+              return '{invalid-json';
+            },
+          };
+        },
+      },
+    });
+    assert.deepEqual(readInitialAuthBrand(), DEFAULT_AUTH_BRAND);
+  } finally {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: originalDocument,
+    });
+  }
+
+  for (const viewFile of ['AuthView.vue', 'AppAuthorizationView.vue', 'RecoveryView.vue', 'AppConnectionsView.vue']) {
+    const src = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', viewFile), 'utf8');
+    assert.match(src, /readInitialAuthBrand\(\)/, `${viewFile} should initialize brand state via readInitialAuthBrand()`);
+  }
+});
+
+test('fetchAuthBrand preserves SSR-stamped brand fallback when /api/auth/brand fails', async () => {
+  const originalDocument = globalThis.document;
+  const stamped = {
+    name: 'DomonAI',
+    subtitle: 'DomonAI Account & OAuth2',
+    accentColor: '#243B5A',
+  };
+  try {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        querySelector() {
+          return {
+            getAttribute() {
+              return JSON.stringify(stamped);
+            },
+          };
+        },
+      },
+    });
+    const preserved = await fetchAuthBrand(async () => new Response('down', { status: 503 }));
+    assert.deepEqual(preserved, stamped);
+
+    const preservedOnThrow = await fetchAuthBrand(async () => {
+      throw new Error('network');
+    });
+    assert.deepEqual(preservedOnThrow, stamped);
+  } finally {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: originalDocument,
+    });
+  }
 });

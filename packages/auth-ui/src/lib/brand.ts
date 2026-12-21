@@ -62,7 +62,25 @@ export function parseAuthBrandPayload(raw: unknown): AuthBrandConfig {
   };
 }
 
-export async function fetchAuthBrand(fetchImpl: typeof fetch = globalThis.fetch): Promise<AuthBrandConfig> {
+export function readInitialAuthBrand(): AuthBrandConfig {
+  if (typeof document === 'undefined') {
+    return DEFAULT_AUTH_BRAND;
+  }
+  const rawMeta = document.querySelector('meta[name="aiapp-auth-brand"]')?.getAttribute('content');
+  if (!rawMeta) {
+    return DEFAULT_AUTH_BRAND;
+  }
+  try {
+    return parseAuthBrandPayload(JSON.parse(rawMeta));
+  } catch {
+    return DEFAULT_AUTH_BRAND;
+  }
+}
+
+export async function fetchAuthBrand(
+  fetchImpl: typeof fetch = globalThis.fetch,
+  fallback: AuthBrandConfig = readInitialAuthBrand(),
+): Promise<AuthBrandConfig> {
   const signal = authUiTimeoutSignal(5_000);
   try {
     const res = await fetchImpl('/api/auth/brand', {
@@ -73,12 +91,12 @@ export async function fetchAuthBrand(fetchImpl: typeof fetch = globalThis.fetch)
     });
     if (!res.ok) {
       cancelResponseBody(res);
-      return DEFAULT_AUTH_BRAND;
+      return fallback;
     }
     const parsed = await readBoundedJsonResponse(res, 16 * 1024);
     return parseAuthBrandPayload(parsed);
   } catch {
-    return DEFAULT_AUTH_BRAND;
+    return fallback;
   }
 }
 

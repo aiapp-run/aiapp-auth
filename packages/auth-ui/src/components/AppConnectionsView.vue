@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, type AuthBrandConfig } from '../lib/brand';
+import { fetchAuthBrand, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import {
   parseAccountPanel,
   parseAiPolicy,
@@ -42,7 +42,7 @@ const revokeStatus = ref('');
 const revokeError = ref('');
 const activePanel = ref<AccountPanel>('connections');
 const aiPolicy = ref<AiPolicySummary | null>(null);
-const brand = ref<AuthBrandConfig>(DEFAULT_AUTH_BRAND);
+const brand = ref<AuthBrandConfig>(readInitialAuthBrand());
 let cancelled = false;
 onUnmounted(() => {
   cancelled = true;

@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession, signIn, signOut, signUp } from '../lib/auth-client';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, type AuthBrandConfig } from '../lib/brand';
+import { fetchAuthBrand, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { fetchBoundedJson, sanitizeUiErrorMessage } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
 import { authLocale, t } from '../lib/i18n';
@@ -16,7 +16,7 @@ import { navigateToTarget } from '../lib/redirect';
 
 const route = useRoute();
 const consent = computed(() => route.path === '/app-consent');
-const brand = ref<AuthBrandConfig>(DEFAULT_AUTH_BRAND);
+const brand = ref<AuthBrandConfig>(readInitialAuthBrand());
 const context = ref<AppLoginContext | null>(null);
 const loading = ref(true);
 const busy = ref(false);

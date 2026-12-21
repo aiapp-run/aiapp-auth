@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { createAuth } from './auth';
 import type { DomonAuthBindings } from './env';
+import { resolveAuthBrandPayload } from './lib/brand';
 import { appOAuthAuthResponse } from './lib/oauth-provider';
 import {
   acceptsMediaType,
@@ -295,26 +296,6 @@ export function createDomonAuthApp() {
   });
   app.all('/health', () => methodNotAllowedResponse(['GET', 'HEAD']));
 
-function safeBrandLegalUrl(raw: string | undefined): string | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  if (trimmed.length === 0 || trimmed.length > 256 || /[\u0000-\u0020\u007f-\u009f]/.test(trimmed)) {
-    return undefined;
-  }
-  if (trimmed.startsWith('/')) {
-    return trimmed.startsWith('//') ? undefined : trimmed;
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
-      return undefined;
-    }
-    return parsed.href;
-  } catch {
-    return undefined;
-  }
-}
-
 function escapeLegalHtml(raw: string): string {
   return raw
     .replaceAll('&', '&amp;')
@@ -434,18 +415,7 @@ function renderAuthLegalHtml(
     if (c.req.method === 'HEAD') {
       return c.body(null, 200, { 'content-type': 'application/json; charset=UTF-8' });
     }
-    const rawName = c.env.AUTH_BRAND_NAME?.trim() ?? '';
-    const rawSubtitle = c.env.AUTH_BRAND_SUBTITLE?.trim() ?? '';
-    const rawAccent = c.env.AUTH_BRAND_ACCENT?.trim() ?? '';
-    const termsUrl = safeBrandLegalUrl(c.env.AUTH_BRAND_TERMS_URL);
-    const privacyUrl = safeBrandLegalUrl(c.env.AUTH_BRAND_PRIVACY_URL);
-    return c.json({
-      name: rawName.length > 0 && rawName.length <= 80 ? rawName : 'AI App Auth',
-      subtitle: rawSubtitle.length > 0 && rawSubtitle.length <= 160 ? rawSubtitle : 'Open AI App Identity & OAuth2',
-      accentColor: /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '#2563eb',
-      ...(termsUrl !== undefined ? { termsUrl } : {}),
-      ...(privacyUrl !== undefined ? { privacyUrl } : {}),
-    });
+    return c.json(resolveAuthBrandPayload(c.env));
   });
   app.all('/api/auth/brand', () => methodNotAllowedResponse(['GET', 'HEAD']));
 

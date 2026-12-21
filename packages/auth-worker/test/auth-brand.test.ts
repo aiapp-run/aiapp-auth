@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import worker from '../src/index';
+import { stampAuthUiBrandHtml } from '../src/lib/brand';
 
 const ctx = {
   waitUntil() {},
@@ -197,5 +198,62 @@ describe('GET /api/auth/brand white-label configuration', () => {
 
     const postRes = await worker.fetch(new Request('https://auth.example/robots.txt', { method: 'POST' }), env, ctx);
     expect(postRes.status).toBe(405);
+  });
+
+  it('stampAuthUiBrandHtml updates <title> safely, injects meta, and is idempotent', () => {
+    const baseHtml = '<!doctype html><html><head><title>AI App Auth</title></head><body></body></html>';
+    const brand = {
+      name: 'Domon $& <AI>',
+      subtitle: 'DomonAI Account & OAuth2',
+      accentColor: '#243B5A',
+      termsUrl: 'https://domon.ai/terms',
+    };
+    const once = stampAuthUiBrandHtml(baseHtml, brand);
+    expect(once).toContain('<title>Domon $&amp; &lt;AI&gt;</title>');
+    expect(once).toContain('<meta name="aiapp-auth-brand" content="{&quot;name&quot;:&quot;Domon $&amp; &lt;AI&gt;&quot;');
+    expect(once).not.toContain('<title>AI App Auth</title>');
+
+    const twice = stampAuthUiBrandHtml(once, brand);
+    expect(twice).toBe(once);
+  });
+
+  it('stamps /auth/login HTML with configured AUTH_BRAND_* metadata and strips stale length/etag on GET & HEAD', async () => {
+    const customEnv = {
+      ...env,
+      AUTH_BRAND_NAME: 'Domon AI',
+      AUTH_BRAND_SUBTITLE: 'DomonAI Account & OAuth2',
+      AUTH_BRAND_ACCENT: '#243B5A',
+      AUTH_BRAND_TERMS_URL: 'https://domon.ai/terms',
+      AUTH_BRAND_PRIVACY_URL: 'https://domon.ai/privacy',
+    };
+
+    const getRes = await worker.fetch(
+      new Request('https://auth.domon.ai/auth/login', {
+        headers: { Accept: 'text/html' },
+      }),
+      customEnv,
+      ctx,
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get('content-length')).toBeNull();
+    expect(getRes.headers.get('etag')).toBeNull();
+    const html = await getRes.text();
+    expect(html).toContain('<title>Domon AI</title>');
+    expect(html).toContain('<meta name="aiapp-auth-brand" content="');
+    expect(html).toContain('&quot;name&quot;:&quot;Domon AI&quot;');
+    expect(html).toContain('&quot;subtitle&quot;:&quot;DomonAI Account &amp; OAuth2&quot;');
+
+    const headRes = await worker.fetch(
+      new Request('https://auth.domon.ai/auth/login', {
+        method: 'HEAD',
+        headers: { Accept: 'text/html' },
+      }),
+      customEnv,
+      ctx,
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('content-length')).toBeNull();
+    expect(headRes.headers.get('etag')).toBeNull();
+    expect(await headRes.text()).toBe('');
   });
 });

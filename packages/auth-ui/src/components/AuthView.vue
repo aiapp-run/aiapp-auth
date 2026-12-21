@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession, signIn, signUp } from '../lib/auth-client';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, type AuthBrandConfig } from '../lib/brand';
+import { fetchAuthBrand, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { sanitizeUiErrorMessage } from '../lib/bounded-json';
 import { authLocale, t } from '../lib/i18n';
 import { entryRedirectTarget, navigateToTarget, redirectFromLocation } from '../lib/redirect';
@@ -12,7 +12,7 @@ const tab = ref<'login' | 'register'>('login');
 const checkingSession = ref(true);
 const busy = ref(false);
 const errorMessage = ref('');
-const brand = ref<AuthBrandConfig>(DEFAULT_AUTH_BRAND);
+const brand = ref<AuthBrandConfig>(readInitialAuthBrand());
 
 const email = ref('');
 const password = ref('');

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue';
-import { DEFAULT_AUTH_BRAND, fetchAuthBrand, localizedBrandLegalUrl, type AuthBrandConfig } from '../lib/brand';
+import { fetchAuthBrand, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { authLocale, t } from '../lib/i18n';
 import {
   parseRecoveryArrival,
@@ -9,7 +9,7 @@ import {
   type RecoveryMode,
 } from '../lib/recovery';
 
-const brand = ref<AuthBrandConfig>(DEFAULT_AUTH_BRAND);
+const brand = ref<AuthBrandConfig>(readInitialAuthBrand());
 const mode = ref<RecoveryMode>('recover');
 const resetToken = ref<string | null>(null);
 const invalidToken = ref(false);

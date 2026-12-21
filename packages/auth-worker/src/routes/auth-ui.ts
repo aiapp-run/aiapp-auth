@@ -6,6 +6,7 @@ import {
   methodNotAllowedResponse,
   notAcceptableResponse,
 } from '../lib/request-guards';
+import { resolveAuthBrandPayload, stampAuthUiBrandHtml } from '../lib/brand';
 import type { AuthRouteEnv } from '../lib/web-session';
 
 export const ACCOUNT_PANELS = [
@@ -209,10 +210,15 @@ authUiRouter.all('/auth/*', async (c) => {
     headers.set('Content-Security-Policy', AUTH_UI_CSP);
     headers.set('Referrer-Policy', 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
+    headers.delete('Content-Length');
+    headers.delete('ETag');
     if (c.req.method === 'HEAD') {
       await cancelResponseBody(assetRes);
+      return new Response(null, { status: 200, headers });
     }
-    return new Response(c.req.method === 'HEAD' ? null : assetRes.body, {
+    const rawHtml = await assetRes.text();
+    const stampedHtml = stampAuthUiBrandHtml(rawHtml, resolveAuthBrandPayload(c.env));
+    return new Response(stampedHtml, {
       status: 200,
       headers,
     });
