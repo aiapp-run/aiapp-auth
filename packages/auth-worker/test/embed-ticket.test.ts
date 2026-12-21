@@ -3,6 +3,7 @@ import { symmetricEncrypt } from 'better-auth/crypto';
 import { describe, expect, it } from 'vitest';
 import { getDb } from '../src/db/client';
 import { appOauthAccessTokens, appOauthClients, users } from '../src/db/schema';
+import { parseBasicAuthHeader } from '../src/routes/product-auth';
 import {
   createDomonAuthApp,
   managedClientRegistrationSecret,
@@ -233,6 +234,20 @@ describe('POST /api/auth/embed-ticket and /api/auth/embed-ticket/redeem', () => 
     const okJson = (await okClientRes.json()) as { ok: boolean; sub: string };
     expect(okJson.ok).toBe(true);
     expect(okJson.sub).toBe(userId);
+  });
+
+  it('parseBasicAuthHeader decodes UTF-8 credentials and rejects invalid UTF-8, control chars, and oversized headers', () => {
+    const utf8Bytes = new TextEncoder().encode('client_1:密码_secret');
+    let bin = '';
+    for (const b of utf8Bytes) bin += String.fromCharCode(b);
+    expect(parseBasicAuthHeader(`Basic ${btoa(bin)}`)).toEqual({
+      clientId: 'client_1',
+      clientSecret: '密码_secret',
+    });
+
+    expect(parseBasicAuthHeader(`Basic ${btoa('client_1:\xff')}`)).toBeNull();
+    expect(parseBasicAuthHeader(`Basic ${btoa('client_1:sec\x00')}`)).toBeNull();
+    expect(parseBasicAuthHeader(`Basic ${'A'.repeat(8200)}`)).toBeNull();
   });
 
   it('materializes admitted managed OAuth clients on cold-start /api/auth/embed-ticket/redeem', async () => {

@@ -315,18 +315,27 @@ async function resolveOAuthAccessTokenUserId(
   return row?.userId ?? null;
 }
 
-function parseBasicAuthHeader(headerValue: string | undefined): { clientId: string; clientSecret: string } | null {
-  if (!headerValue) return null;
+const BASIC_AUTH_HEADER_MAX_CHARS = 8192;
+
+export function parseBasicAuthHeader(headerValue: string | undefined): { clientId: string; clientSecret: string } | null {
+  if (!headerValue || headerValue.length > BASIC_AUTH_HEADER_MAX_CHARS) return null;
   const match = /^Basic\s+([A-Za-z0-9+/=]+)$/iu.exec(headerValue.trim());
   if (!match?.[1]) return null;
   try {
-    const decoded = atob(match[1]);
+    const bin = atob(match[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
     const colonIdx = decoded.indexOf(':');
     if (colonIdx <= 0) return null;
-    return {
-      clientId: decodeURIComponent(decoded.slice(0, colonIdx)),
-      clientSecret: decodeURIComponent(decoded.slice(colonIdx + 1)),
-    };
+    const clientId = decodeURIComponent(decoded.slice(0, colonIdx));
+    const clientSecret = decodeURIComponent(decoded.slice(colonIdx + 1));
+    if (/[\u0000-\u001f\u007f]/.test(clientId) || /[\u0000-\u001f\u007f]/.test(clientSecret)) {
+      return null;
+    }
+    return { clientId, clientSecret };
   } catch {
     return null;
   }
