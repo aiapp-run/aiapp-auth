@@ -36,14 +36,131 @@ __export(client_exports, {
   buildLoginHref: () => buildLoginHref,
   inject: () => inject,
   name: () => name,
+  parseSessionPayload: () => parseSessionPayload,
   sanitizeSameOriginPath: () => sanitizeSameOriginPath
 });
 module.exports = __toCommonJS(client_exports);
 var React = __toESM(require("react"), 1);
+
+// src/boundary.ts
+var FORBIDDEN_PROTOTYPE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var DEFAULT_BOUNDED_JSON_MAX_BYTES = 2 * 1024 * 1024;
+var sharedTextEncoder = null;
+function hasForbiddenPrototypeKeys(value, maxDepth = 16) {
+  const boundedMaxDepth = Number.isSafeInteger(maxDepth) && maxDepth >= 0 ? maxDepth : 16;
+  const seen = /* @__PURE__ */ new Set();
+  const stack = [[value, 0]];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === void 0) continue;
+    const [node, depth] = entry;
+    if (node === null || typeof node !== "object") continue;
+    if (depth > boundedMaxDepth) return true;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i--) {
+        stack.push([node[i], depth + 1]);
+      }
+      continue;
+    }
+    for (const key of Object.getOwnPropertyNames(node)) {
+      if (FORBIDDEN_PROTOTYPE_KEYS.has(key)) return true;
+      stack.push([Reflect.get(node, key), depth + 1]);
+    }
+  }
+  return false;
+}
+async function readBoundedTextResponse(res, maxBytes = DEFAULT_BOUNDED_JSON_MAX_BYTES) {
+  const rawLength = res.headers.get("content-length");
+  if (rawLength !== null) {
+    const trimmedLength = rawLength.trim();
+    if (!/^[0-9]+$/.test(trimmedLength)) {
+      if (res.body !== null) {
+        await res.body.cancel().catch(() => {
+        });
+      }
+      return { ok: false, error: "too_large" };
+    }
+    const declared = Number(trimmedLength);
+    if (!Number.isSafeInteger(declared) || declared > maxBytes) {
+      if (res.body !== null) {
+        await res.body.cancel().catch(() => {
+        });
+      }
+      return { ok: false, error: "too_large" };
+    }
+  }
+  let text;
+  if (res.body !== null) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    let totalBytes = 0;
+    const parts = [];
+    try {
+      for (; ; ) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => {
+          });
+          return { ok: false, error: "too_large" };
+        }
+        parts.push(decoder.decode(value, { stream: true }));
+      }
+      parts.push(decoder.decode());
+      text = parts.join("");
+    } catch {
+      await reader.cancel().catch(() => {
+      });
+      return { ok: false, error: "invalid_utf8" };
+    } finally {
+      reader.releaseLock();
+    }
+  } else {
+    text = await res.text();
+    if ((sharedTextEncoder ??= new TextEncoder()).encode(text).byteLength > maxBytes) {
+      return { ok: false, error: "too_large" };
+    }
+  }
+  return { ok: true, text };
+}
+function parseJsonWithProtoGuard(raw, maxChars = DEFAULT_BOUNDED_JSON_MAX_BYTES) {
+  if (raw.length > maxChars) {
+    return { ok: false, error: "too_large" };
+  }
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: "invalid_json" };
+  }
+  if (hasForbiddenPrototypeKeys(value)) {
+    return { ok: false, error: "unsafe_json" };
+  }
+  return { ok: true, value };
+}
+async function readBoundedJsonResponse(res, maxBytes = DEFAULT_BOUNDED_JSON_MAX_BYTES) {
+  const textResult = await readBoundedTextResponse(res, maxBytes);
+  if (!textResult.ok) {
+    return { ok: false, error: textResult.error === "too_large" ? "too_large" : "invalid_json" };
+  }
+  const guarded = parseJsonWithProtoGuard(textResult.text, maxBytes);
+  if (!guarded.ok) {
+    return { ok: false, error: guarded.error === "too_large" ? "too_large" : "invalid_json" };
+  }
+  return { ok: true, value: guarded.value };
+}
+
+// src/client.ts
 var h = React.createElement;
 var name = "@aiapp-run/dsh-auth";
 var inject = ["slots"];
 var SSO_FOOTER_SLOT_ID = "aiapp-dsh-auth-sso";
+var SESSION_FETCH_TIMEOUT_MS = 8e3;
+var SESSION_JSON_MAX_BYTES = 64 * 1024;
+var UNSAFE_TEXT_CHARS_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
 function isZhLocale() {
   if (typeof document === "undefined") return false;
   const lang = document.documentElement?.lang ?? "";
@@ -52,10 +169,47 @@ function isZhLocale() {
 function sanitizeSameOriginPath(raw, fallback) {
   if (typeof raw !== "string") return fallback;
   const trimmed = raw.trim();
-  if (trimmed.length === 0 || !trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\") || /[\x00-\x1f\x7f\\]/.test(trimmed)) {
+  if (trimmed.length === 0 || trimmed.length > 2048 || !trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\") || trimmed.includes("\\") || UNSAFE_TEXT_CHARS_RE.test(trimmed)) {
     return fallback;
   }
   return trimmed;
+}
+function sanitizeSessionText(raw, maxLen) {
+  if (typeof raw !== "string" || UNSAFE_TEXT_CHARS_RE.test(raw)) return void 0;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > maxLen) return void 0;
+  return trimmed;
+}
+function parseSessionPayload(raw) {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return {
+      loading: false,
+      authenticated: false,
+      loginUrl: "/auth/login",
+      logoutUrl: "/auth/logout"
+    };
+  }
+  const record = raw;
+  if (record["authenticated"] !== true) {
+    return {
+      loading: false,
+      authenticated: false,
+      loginUrl: sanitizeSameOriginPath(record["loginUrl"], "/auth/login"),
+      logoutUrl: "/auth/logout"
+    };
+  }
+  const rawUser = record["user"];
+  const userRecord = typeof rawUser === "object" && rawUser !== null && !Array.isArray(rawUser) ? rawUser : null;
+  const userId = userRecord ? sanitizeSessionText(userRecord["id"], 128) : void 0;
+  const displayName = userRecord ? sanitizeSessionText(userRecord["displayName"], 128) : void 0;
+  return {
+    loading: false,
+    authenticated: true,
+    ...userId !== void 0 ? { userId } : {},
+    ...displayName !== void 0 ? { displayName } : {},
+    loginUrl: "/auth/login",
+    logoutUrl: sanitizeSameOriginPath(record["logoutUrl"], "/auth/logout")
+  };
 }
 function buildLoginHref(loginUrl) {
   const safeLoginUrl = sanitizeSameOriginPath(loginUrl, "/auth/login");
@@ -115,51 +269,45 @@ function DshSsoSidebarFooterAction() {
     logoutUrl: "/auth/logout"
   });
   const [busy, setBusy] = React.useState(false);
+  const [signOutError, setSignOutError] = React.useState(null);
+  const mountedRef = React.useRef(true);
   React.useEffect(() => {
-    let active = true;
+    mountedRef.current = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, SESSION_FETCH_TIMEOUT_MS);
     void fetch("/api/auth/session", {
       credentials: "same-origin",
       cache: "no-store",
-      redirect: "manual"
+      redirect: "manual",
+      signal: controller.signal
     }).then(async (res) => {
       if (String(res.type) === "opaqueredirect" || !res.ok) {
         void res.body?.cancel().catch(() => {
         });
         return null;
       }
-      return await res.json();
+      const parsed = await readBoundedJsonResponse(res, SESSION_JSON_MAX_BYTES);
+      return parsed.ok ? parsed.value : null;
     }).then((data) => {
-      if (!active) return;
-      if (!data || data.authenticated !== true) {
-        setSession({
-          loading: false,
-          authenticated: false,
-          loginUrl: sanitizeSameOriginPath(data?.loginUrl, "/auth/login"),
-          logoutUrl: "/auth/logout"
-        });
-        return;
-      }
-      const userId = typeof data.user?.id === "string" ? data.user.id : void 0;
-      const displayName = typeof data.user?.displayName === "string" ? data.user.displayName : void 0;
-      setSession({
-        loading: false,
-        authenticated: true,
-        ...userId !== void 0 ? { userId } : {},
-        ...displayName !== void 0 ? { displayName } : {},
-        loginUrl: "/auth/login",
-        logoutUrl: sanitizeSameOriginPath(data.logoutUrl, "/auth/logout")
-      });
+      if (!mountedRef.current) return;
+      setSession(parseSessionPayload(data));
     }).catch(() => {
-      if (!active) return;
+      if (!mountedRef.current) return;
       setSession({
         loading: false,
         authenticated: false,
         loginUrl: "/auth/login",
         logoutUrl: "/auth/logout"
       });
+    }).finally(() => {
+      clearTimeout(timer);
     });
     return () => {
-      active = false;
+      mountedRef.current = false;
+      clearTimeout(timer);
+      controller.abort();
     };
   }, []);
   const zh = isZhLocale();
@@ -170,23 +318,40 @@ function DshSsoSidebarFooterAction() {
   const handleSignOut = () => {
     if (busy) return;
     setBusy(true);
+    setSignOutError(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, SESSION_FETCH_TIMEOUT_MS);
     void fetch(sanitizeSameOriginPath(session.logoutUrl, "/auth/logout"), {
       method: "POST",
       credentials: "same-origin",
       cache: "no-store",
-      redirect: "manual"
+      redirect: "manual",
+      signal: controller.signal
     }).then((res) => {
       void res.body?.cancel().catch(() => {
       });
-    }).catch(() => {
-    }).finally(() => {
-      setBusy(false);
+      const signedOut = res.ok || String(res.type) === "opaqueredirect" || res.status >= 300 && res.status < 400;
+      if (!mountedRef.current) return;
+      if (!signedOut) {
+        setSignOutError(zh ? "\u9000\u51FA\u767B\u5F55\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5" : "Sign-out failed. Please retry.");
+        return;
+      }
       setSession({
         loading: false,
         authenticated: false,
         loginUrl: "/auth/login",
         logoutUrl: "/auth/logout"
       });
+    }).catch(() => {
+      if (!mountedRef.current) return;
+      setSignOutError(zh ? "\u9000\u51FA\u767B\u5F55\u8D85\u65F6\u6216\u7F51\u7EDC\u5F02\u5E38\uFF0C\u8BF7\u91CD\u8BD5" : "Sign-out failed. Please retry.");
+    }).finally(() => {
+      clearTimeout(timer);
+      if (mountedRef.current) {
+        setBusy(false);
+      }
     });
   };
   if (session.authenticated) {
@@ -250,6 +415,20 @@ function DshSsoSidebarFooterAction() {
           zh ? "\u9000\u51FA\u767B\u5F55" : "Sign out"
         )
       ),
+      signOutError !== null ? h(
+        "div",
+        {
+          role: "alert",
+          "data-testid": "dsh-sso-logout-error",
+          style: {
+            fontSize: "11px",
+            color: "#dc2626",
+            padding: "0 4px",
+            textAlign: "center"
+          }
+        },
+        signOutError
+      ) : null,
       renderLegalLinksRow(zh)
     );
   }

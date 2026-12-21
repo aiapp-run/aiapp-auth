@@ -414,3 +414,141 @@ test('@aiapp-run/dsh-auth client sanitizeSameOriginPath and buildLoginHref block
   assert.equal(buildLoginHref('//evil.example/phish'), '/auth/login?return_to=%2Fchat%3Fid%3D1&lang=en');
   assert.equal(buildLoginHref('/auth/sso?provider=domon'), '/auth/sso?provider=domon&return_to=%2Fchat%3Fid%3D1&lang=en');
 });
+
+test('@aiapp-run/dsh-auth host bounds pending PKCE states, expires stale state, deduplicates scopes, and sets cache:no-store', async () => {
+  let now = 1_000_000;
+  const cacheModes: Array<RequestCache | undefined> = [];
+  let refreshCalls = 0;
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    cacheModes.push(init?.cache);
+    const url = new URL(String(input));
+    if (url.pathname === '/api/oauth/token') {
+      const params = new URLSearchParams(String(init?.body ?? ''));
+      if (params.get('grant_type') === 'refresh_token') {
+        refreshCalls += 1;
+      }
+      return Response.json({
+        access_token: 'dmo_at_dedup',
+        refresh_token: 'dmo_rt_dedup',
+        expires_in: 3600,
+        scope: 'service:comfyui:read service:comfyui:read',
+      });
+    }
+    return Response.json({ ok: true });
+  };
+
+  const authService = createAiappAuthService({
+    authOrigin: 'https://auth.example',
+    clientId: 'dsh-auth',
+    redirectUri: 'http://127.0.0.1:4321/cb',
+    mode: 'oauth-pkce',
+    fetchImpl: mockFetch,
+    nowMs: () => now,
+  });
+
+  // Expired PKCE state (>10 min) must be rejected.
+  const stale = await authService.beginPkceLogin({ scopes: ['service:comfyui:read'] });
+  now += 10 * 60_000 + 1;
+  await assert.rejects(
+    () => authService.completePkceLogin({ code: 'c_stale', state: stale.state }),
+    (err: Error & { code?: string }) => err.code === 'aiapp_auth_invalid_state',
+  );
+
+  // Bounded pending PKCE map evicts oldest beyond 32 entries.
+  const first = await authService.beginPkceLogin({ scopes: ['service:comfyui:read'] });
+  let latestState = first.state;
+  for (let i = 0; i < 32; i += 1) {
+    latestState = (await authService.beginPkceLogin({ scopes: ['service:comfyui:read'] })).state;
+  }
+  await assert.rejects(
+    () => authService.completePkceLogin({ code: 'c_evicted', state: first.state }),
+    (err: Error & { code?: string }) => err.code === 'aiapp_auth_invalid_state',
+  );
+
+  // Duplicate scopes in token response are deduplicated so getServiceAuth reuses masterAccessToken without downscope refresh.
+  const status = await authService.completePkceLogin({ code: 'c_ok', state: latestState });
+  assert.deepEqual(status.grantedScopes, ['service:comfyui:read']);
+  const serviceAuth = await authService.getServiceAuth({
+    serviceAlias: 'comfyui',
+    scopes: ['service:comfyui:read'],
+  });
+  assert.equal(serviceAuth.mode, 'bearer');
+  if (serviceAuth.mode === 'bearer') {
+    assert.equal(serviceAuth.token, 'dmo_at_dedup');
+  }
+  assert.equal(refreshCalls, 0);
+
+  await authService.logout();
+  assert.ok(cacheModes.length >= 2);
+  for (const mode of cacheModes) {
+    assert.equal(mode, 'no-store');
+  }
+});
+
+test('@aiapp-run/dsh-auth client parseSessionPayload & built bundle enforce bounded JSON, Bidi guards, and logout failure handling', () => {
+  const testDir = dirname(fileURLToPath(import.meta.url));
+  const clientCode = readFileSync(join(testDir, '..', 'lib', 'client.js'), 'utf8');
+  let loadedExports: {
+    sanitizeSameOriginPath?: (raw: unknown, fallback: string) => string;
+    parseSessionPayload?: (raw: unknown) => {
+      loading: boolean;
+      authenticated: boolean;
+      displayName?: string;
+      userId?: string;
+      loginUrl: string;
+      logoutUrl: string;
+    };
+  } = {};
+  const fakeWindow = {
+    location: { pathname: '/chat', search: '' },
+    __ModuleLoader__: {
+      load(spec: { factory: (req: (id: string) => unknown) => Record<string, unknown> }) {
+        loadedExports = spec.factory((id) => {
+          if (id === 'react') {
+            return {
+              createElement: () => ({}),
+              useState: () => [{}, () => {}],
+              useEffect: () => {},
+              useRef: (v: unknown) => ({ current: v }),
+            };
+          }
+          throw new Error(`Unexpected require(${id})`);
+        }) as typeof loadedExports;
+      },
+    },
+  };
+  const runBundle = new Function('window', clientCode) as (w: typeof fakeWindow) => void;
+  runBundle(fakeWindow);
+
+  const sanitize = loadedExports.sanitizeSameOriginPath!;
+  const parseSession = loadedExports.parseSessionPayload!;
+
+  assert.equal(sanitize('/auth/\u202Elogin', '/auth/login'), '/auth/login');
+  assert.equal(sanitize(`/${'a'.repeat(2050)}`, '/auth/login'), '/auth/login');
+
+  assert.deepEqual(parseSession(null), {
+    loading: false,
+    authenticated: false,
+    loginUrl: '/auth/login',
+    logoutUrl: '/auth/logout',
+  });
+  assert.deepEqual(
+    parseSession({
+      authenticated: true,
+      user: { id: 'u1', displayName: 'Alice\u202EAdmin' },
+      logoutUrl: 'https://evil.example/logout',
+    }),
+    {
+      loading: false,
+      authenticated: true,
+      userId: 'u1',
+      loginUrl: '/auth/login',
+      logoutUrl: '/auth/logout',
+    },
+  );
+  assert.equal(clientCode.includes('readBoundedJsonResponse'), true);
+  assert.equal(clientCode.includes('res.json()'), false);
+  assert.equal(clientCode.includes('AbortController'), true);
+  assert.equal(clientCode.includes('dsh-sso-logout-error'), true);
+});

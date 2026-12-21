@@ -1,5 +1,6 @@
 // @ts-expect-error -- react is provided at runtime by DSH __ModuleLoader__
 import * as React from 'react';
+import { readBoundedJsonResponse } from './boundary.ts';
 
 const h = React.createElement;
 
@@ -7,6 +8,9 @@ export const name = '@aiapp-run/dsh-auth';
 export const inject = ['slots'] as const;
 
 const SSO_FOOTER_SLOT_ID = 'aiapp-dsh-auth-sso';
+const SESSION_FETCH_TIMEOUT_MS = 8_000;
+const SESSION_JSON_MAX_BYTES = 64 * 1024;
+const UNSAFE_TEXT_CHARS_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
 
 interface SessionSnapshot {
   readonly loading: boolean;
@@ -28,14 +32,58 @@ export function sanitizeSameOriginPath(raw: unknown, fallback: string): string {
   const trimmed = raw.trim();
   if (
     trimmed.length === 0 ||
+    trimmed.length > 2048 ||
     !trimmed.startsWith('/') ||
     trimmed.startsWith('//') ||
     trimmed.startsWith('/\\') ||
-    /[\x00-\x1f\x7f\\]/.test(trimmed)
+    trimmed.includes('\\') ||
+    UNSAFE_TEXT_CHARS_RE.test(trimmed)
   ) {
     return fallback;
   }
   return trimmed;
+}
+
+function sanitizeSessionText(raw: unknown, maxLen: number): string | undefined {
+  if (typeof raw !== 'string' || UNSAFE_TEXT_CHARS_RE.test(raw)) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > maxLen) return undefined;
+  return trimmed;
+}
+
+export function parseSessionPayload(raw: unknown): SessionSnapshot {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return {
+      loading: false,
+      authenticated: false,
+      loginUrl: '/auth/login',
+      logoutUrl: '/auth/logout',
+    };
+  }
+  const record = raw as Record<string, unknown>;
+  if (record['authenticated'] !== true) {
+    return {
+      loading: false,
+      authenticated: false,
+      loginUrl: sanitizeSameOriginPath(record['loginUrl'], '/auth/login'),
+      logoutUrl: '/auth/logout',
+    };
+  }
+  const rawUser = record['user'];
+  const userRecord =
+    typeof rawUser === 'object' && rawUser !== null && !Array.isArray(rawUser)
+      ? (rawUser as Record<string, unknown>)
+      : null;
+  const userId = userRecord ? sanitizeSessionText(userRecord['id'], 128) : undefined;
+  const displayName = userRecord ? sanitizeSessionText(userRecord['displayName'], 128) : undefined;
+  return {
+    loading: false,
+    authenticated: true,
+    ...(userId !== undefined ? { userId } : {}),
+    ...(displayName !== undefined ? { displayName } : {}),
+    loginUrl: '/auth/login',
+    logoutUrl: sanitizeSameOriginPath(record['logoutUrl'], '/auth/logout'),
+  };
 }
 
 export function buildLoginHref(loginUrl: string): string {
@@ -98,59 +146,51 @@ export function DshSsoSidebarFooterAction(): unknown {
     logoutUrl: '/auth/logout',
   });
   const [busy, setBusy] = React.useState(false);
+  const [signOutError, setSignOutError] = React.useState<string | null>(null);
+  const mountedRef = React.useRef(true);
 
   React.useEffect(() => {
-    let active = true;
+    mountedRef.current = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, SESSION_FETCH_TIMEOUT_MS);
+
     void fetch('/api/auth/session', {
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'manual',
+      signal: controller.signal,
     })
       .then(async (res) => {
         if (String(res.type) === 'opaqueredirect' || !res.ok) {
           void res.body?.cancel().catch(() => {});
           return null;
         }
-        return (await res.json()) as {
-          authenticated?: unknown;
-          user?: { id?: unknown; displayName?: unknown };
-          loginUrl?: unknown;
-          logoutUrl?: unknown;
-        };
+        const parsed = await readBoundedJsonResponse(res, SESSION_JSON_MAX_BYTES);
+        return parsed.ok ? parsed.value : null;
       })
       .then((data) => {
-        if (!active) return;
-        if (!data || data.authenticated !== true) {
-          setSession({
-            loading: false,
-            authenticated: false,
-            loginUrl: sanitizeSameOriginPath(data?.loginUrl, '/auth/login'),
-            logoutUrl: '/auth/logout',
-          });
-          return;
-        }
-        const userId = typeof data.user?.id === 'string' ? data.user.id : undefined;
-        const displayName = typeof data.user?.displayName === 'string' ? data.user.displayName : undefined;
-        setSession({
-          loading: false,
-          authenticated: true,
-          ...(userId !== undefined ? { userId } : {}),
-          ...(displayName !== undefined ? { displayName } : {}),
-          loginUrl: '/auth/login',
-          logoutUrl: sanitizeSameOriginPath(data.logoutUrl, '/auth/logout'),
-        });
+        if (!mountedRef.current) return;
+        setSession(parseSessionPayload(data));
       })
       .catch(() => {
-        if (!active) return;
+        if (!mountedRef.current) return;
         setSession({
           loading: false,
           authenticated: false,
           loginUrl: '/auth/login',
           logoutUrl: '/auth/logout',
         });
+      })
+      .finally(() => {
+        clearTimeout(timer);
       });
+
     return () => {
-      active = false;
+      mountedRef.current = false;
+      clearTimeout(timer);
+      controller.abort();
     };
   }, []);
 
@@ -163,24 +203,44 @@ export function DshSsoSidebarFooterAction(): unknown {
   const handleSignOut = (): void => {
     if (busy) return;
     setBusy(true);
+    setSignOutError(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, SESSION_FETCH_TIMEOUT_MS);
+
     void fetch(sanitizeSameOriginPath(session.logoutUrl, '/auth/logout'), {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'manual',
+      signal: controller.signal,
     })
       .then((res) => {
         void res.body?.cancel().catch(() => {});
-      })
-      .catch(() => {})
-      .finally(() => {
-        setBusy(false);
+        const signedOut =
+          res.ok || String(res.type) === 'opaqueredirect' || (res.status >= 300 && res.status < 400);
+        if (!mountedRef.current) return;
+        if (!signedOut) {
+          setSignOutError(zh ? '退出登录失败，请重试' : 'Sign-out failed. Please retry.');
+          return;
+        }
         setSession({
           loading: false,
           authenticated: false,
           loginUrl: '/auth/login',
           logoutUrl: '/auth/logout',
         });
+      })
+      .catch(() => {
+        if (!mountedRef.current) return;
+        setSignOutError(zh ? '退出登录超时或网络异常，请重试' : 'Sign-out failed. Please retry.');
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (mountedRef.current) {
+          setBusy(false);
+        }
       });
   };
 
@@ -245,6 +305,22 @@ export function DshSsoSidebarFooterAction(): unknown {
           zh ? '退出登录' : 'Sign out',
         ),
       ),
+      signOutError !== null
+        ? h(
+            'div',
+            {
+              role: 'alert',
+              'data-testid': 'dsh-sso-logout-error',
+              style: {
+                fontSize: '11px',
+                color: '#dc2626',
+                padding: '0 4px',
+                textAlign: 'center',
+              },
+            },
+            signOutError,
+          )
+        : null,
       renderLegalLinksRow(zh),
     );
   }

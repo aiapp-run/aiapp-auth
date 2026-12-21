@@ -126,6 +126,9 @@ var SERVICE_ALIAS_RE = /^[A-Za-z0-9._-]{1,64}$/;
 var SCOPE_RE = /^[a-z0-9][a-z0-9._:-]{0,127}$/i;
 var TOKEN_CACHE_SKEW_MS = 3e4;
 var OAUTH_FETCH_TIMEOUT_MS = 1e4;
+var PKCE_STATE_TTL_MS = 10 * 6e4;
+var MAX_PENDING_PKCE = 32;
+var MAX_SCOPED_TOKEN_CACHE = 64;
 function isPlainRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -238,7 +241,19 @@ function createAiappAuthService(options) {
       const codeVerifier = randomBase64Url(32);
       const state = randomBase64Url(24);
       const codeChallenge = await deriveS256Challenge(codeVerifier);
-      pendingPkce.set(state, { codeVerifier, redirectUri });
+      const now = nowMs();
+      for (const [pendingState, entry] of pendingPkce) {
+        if (entry.expiresAtMs <= now) {
+          pendingPkce.delete(pendingState);
+        }
+      }
+      if (pendingPkce.size >= MAX_PENDING_PKCE) {
+        const oldestState = pendingPkce.keys().next().value;
+        if (oldestState !== void 0) {
+          pendingPkce.delete(oldestState);
+        }
+      }
+      pendingPkce.set(state, { codeVerifier, redirectUri, expiresAtMs: now + PKCE_STATE_TTL_MS });
       const authorizeUrl = new URL(`${authOrigin}/api/oauth/authorize`);
       authorizeUrl.searchParams.set("response_type", "code");
       authorizeUrl.searchParams.set("client_id", clientId);
@@ -251,14 +266,15 @@ function createAiappAuthService(options) {
     },
     async completePkceLogin(input) {
       const pending = pendingPkce.get(input.state);
-      if (pending === void 0) {
+      pendingPkce.delete(input.state);
+      if (pending === void 0 || pending.expiresAtMs <= nowMs()) {
         throw new AiappAuthError("aiapp_auth_invalid_state", "Unknown or expired PKCE state");
       }
-      pendingPkce.delete(input.state);
       const signal = buildTimeoutSignal(OAUTH_FETCH_TIMEOUT_MS);
       const res = await fetchImpl(`${authOrigin}/api/oauth/token`, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
+        cache: "no-store",
         redirect: "manual",
         ...signal !== void 0 ? { signal } : {},
         body: new URLSearchParams({
@@ -281,7 +297,7 @@ function createAiappAuthService(options) {
       masterAccessToken = parsed["access_token"];
       masterRefreshToken = isValidOpaqueToken(parsed["refresh_token"]) ? parsed["refresh_token"] : null;
       const rawScope = typeof parsed["scope"] === "string" ? parsed["scope"] : "";
-      grantedScopes = rawScope.split(/\s+/).filter((s) => s.length > 0).sort();
+      grantedScopes = [...new Set(rawScope.split(/\s+/).filter((s) => s.length > 0))].sort();
       const expiresIn = typeof parsed["expires_in"] === "number" && Number.isSafeInteger(parsed["expires_in"]) && parsed["expires_in"] > 0 ? parsed["expires_in"] : 3600;
       masterExpiresAtMs = nowMs() + expiresIn * 1e3;
       scopedTokenCache.clear();
@@ -318,6 +334,7 @@ function createAiappAuthService(options) {
         const res = await fetchImpl(`${authOrigin}/api/oauth/token`, {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded" },
+          cache: "no-store",
           redirect: "manual",
           ...signal !== void 0 ? { signal } : {},
           body: new URLSearchParams({
@@ -338,6 +355,17 @@ function createAiappAuthService(options) {
         }
         const expiresIn = typeof parsed["expires_in"] === "number" && Number.isSafeInteger(parsed["expires_in"]) && parsed["expires_in"] > 0 ? parsed["expires_in"] : 3600;
         const token = parsed["access_token"];
+        for (const [entryKey, entry] of scopedTokenCache) {
+          if (entry.expiresAtMs <= now) {
+            scopedTokenCache.delete(entryKey);
+          }
+        }
+        if (scopedTokenCache.size >= MAX_SCOPED_TOKEN_CACHE) {
+          const oldestKey = scopedTokenCache.keys().next().value;
+          if (oldestKey !== void 0) {
+            scopedTokenCache.delete(oldestKey);
+          }
+        }
         scopedTokenCache.set(cacheKey, { token, expiresAtMs: now + expiresIn * 1e3 });
         return { mode: "bearer", token, scopes: requestedScopes };
       }
@@ -370,6 +398,7 @@ function createAiappAuthService(options) {
         await fetchImpl(`${authOrigin}/api/oauth/revoke`, {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded" },
+          cache: "no-store",
           redirect: "manual",
           ...signal !== void 0 ? { signal } : {},
           body: new URLSearchParams({ token, client_id: clientId }).toString()
