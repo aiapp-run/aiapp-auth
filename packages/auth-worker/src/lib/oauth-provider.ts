@@ -1,28 +1,29 @@
 import { oauthProvider } from '@better-auth/oauth-provider';
 import type { DomonAuthBindings } from '../env';
-import { isAllowedHttpOriginOrCallbackUrl } from './request-guards';
+import {
+  isAllowedHttpOriginOrCallbackUrl,
+  parseBoundedJson,
+  readBoundedTextResponse,
+} from './request-guards';
 
 export const APP_IDENTITY_SCOPE = 'app:identity';
+const MAX_INTROSPECT_RESPONSE_BYTES = 64 * 1024;
+const MAX_INTROSPECT_JSON_DEPTH = 32;
 
-function parsePlainJsonRecord(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return null;
-    }
-    const proto: unknown = Object.getPrototypeOf(parsed);
-    if (proto !== Object.prototype && proto !== null) {
-      return null;
-    }
-    const out: Record<string, unknown> = {};
-    for (const key of Object.getOwnPropertyNames(parsed)) {
-      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
-      out[key] = Reflect.get(parsed, key);
-    }
-    return out;
-  } catch {
+function toPlainRecord(parsed: unknown): Record<string, unknown> | null {
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return null;
   }
+  const proto: unknown = Object.getPrototypeOf(parsed);
+  if (proto !== Object.prototype && proto !== null) {
+    return null;
+  }
+  const out: Record<string, unknown> = {};
+  for (const key of Object.getOwnPropertyNames(parsed)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    out[key] = Reflect.get(parsed, key);
+  }
+  return out;
 }
 
 export async function appOAuthAuthResponse(
@@ -41,8 +42,17 @@ export async function appOAuthAuthResponse(
   headers.set('Referrer-Policy', 'no-referrer');
 
   if (pathname === '/api/auth/oauth2/introspect' && response.status === 200 && db !== undefined) {
-    const bodyText = await response.text();
-    const record = parsePlainJsonRecord(bodyText);
+    const bounded = await readBoundedTextResponse(response, MAX_INTROSPECT_RESPONSE_BYTES);
+    if (!bounded.ok) {
+      headers.delete('content-length');
+      headers.set('Content-Type', 'application/json; charset=utf-8');
+      return new Response(JSON.stringify({ error: 'invalid_introspection_response' }), {
+        status: 502,
+        headers,
+      });
+    }
+    const parsedJson = parseBoundedJson(bounded.text, MAX_INTROSPECT_RESPONSE_BYTES, MAX_INTROSPECT_JSON_DEPTH);
+    const record = parsedJson.ok ? toPlainRecord(parsedJson.value) : null;
     const sub = record !== null ? Reflect.get(record, 'sub') : undefined;
     if (record !== null && Reflect.get(record, 'active') === true && typeof sub === 'string' && sub.length > 0) {
       try {
@@ -74,7 +84,7 @@ export async function appOAuthAuthResponse(
       });
     }
     headers.delete('content-length');
-    return new Response(bodyText, {
+    return new Response(bounded.text, {
       status: response.status,
       statusText: response.statusText,
       headers,

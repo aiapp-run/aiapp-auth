@@ -7,6 +7,7 @@ import {
   managedClientRegistrationSecret,
   type DomonAuthBindings,
 } from '../src/index';
+import { appOAuthAuthResponse } from '../src/lib/oauth-provider';
 
 const workerEnv: DomonAuthBindings = env;
 
@@ -1152,5 +1153,33 @@ describe('domon-auth-worker real Worker auth, OAuth2/PKCE, and ZA01 verifySessio
     expect(tamperedRes.status).toBe(400);
     const tamperedJson = (await tamperedRes.json()) as { error: string };
     expect(tamperedJson.error).toBe('INVALID_OR_EXPIRED_LOGIN');
+  });
+
+  it('appOAuthAuthResponse bounds >64KiB introspect bodies, cancels stream, and returns 502 no-store', async () => {
+    let cancelled = false;
+    const chunk = new Uint8Array(32 * 1024).fill(0x61);
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent < 4) {
+          sent += 1;
+          controller.enqueue(chunk);
+        } else {
+          controller.close();
+        }
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const res = await appOAuthAuthResponse(
+      new Request('https://domon.test/api/auth/oauth2/introspect', { method: 'POST' }),
+      async () => new Response(stream, { status: 200, headers: { 'content-type': 'application/json' } }),
+      workerEnv.DATABASE,
+    );
+    expect(res.status).toBe(502);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(cancelled).toBe(true);
+    expect(await res.json()).toEqual({ error: 'invalid_introspection_response' });
   });
 });
