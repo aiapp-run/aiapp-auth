@@ -256,4 +256,102 @@ describe('GET /api/auth/brand white-label configuration', () => {
     expect(headRes.headers.get('etag')).toBeNull();
     expect(await headRes.text()).toBe('');
   });
+
+  it('sanitizes ASSETS requests, bounds SPA HTML size, strips Content-Encoding, and preserves 304 on static assets', async () => {
+    let seenSpaHeaders: Headers | null = null;
+    let oversizedCancelled = false;
+    let pulled = 0;
+    const chunk = new TextEncoder().encode('x'.repeat(256 * 1024));
+
+    const oversizedAssets = {
+      fetch: async (req: Request) => {
+        seenSpaHeaders = new Headers(req.headers);
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              pulled += 1;
+              controller.enqueue(chunk);
+              if (pulled >= 16) controller.close();
+            },
+            cancel() {
+              oversizedCancelled = true;
+            },
+          }),
+          {
+            status: 200,
+            headers: {
+              'content-type': 'text/html; charset=utf-8',
+              'content-encoding': 'gzip',
+            },
+          },
+        );
+      },
+    } as unknown as Fetcher;
+
+    const oversizedRes = await worker.fetch(
+      new Request('https://auth.domon.ai/auth/login', {
+        headers: {
+          Accept: 'text/html',
+          Cookie: 'domon_session=secret',
+          Authorization: 'Bearer topsecret',
+          'If-None-Match': '"stale-etag"',
+          'If-Modified-Since': 'Wed, 21 Oct 2015 07:28:00 GMT',
+        },
+      }),
+      { ...env, ASSETS: oversizedAssets },
+      ctx,
+    );
+    expect(oversizedRes.status).toBe(502);
+    expect(await oversizedRes.json()).toEqual({ error: 'AUTH_UI_INDEX_UNAVAILABLE' });
+    expect(oversizedCancelled).toBe(true);
+    expect(seenSpaHeaders!.get('cookie')).toBeNull();
+    expect(seenSpaHeaders!.get('authorization')).toBeNull();
+    expect(seenSpaHeaders!.get('if-none-match')).toBeNull();
+    expect(seenSpaHeaders!.get('if-modified-since')).toBeNull();
+
+    const encodedSpaAssets = {
+      fetch: async () =>
+        new Response('<!doctype html><html><head><title>AI App Auth</title></head><body></body></html>', {
+          status: 200,
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'content-encoding': 'gzip',
+          },
+        }),
+    } as unknown as Fetcher;
+
+    const spaRes = await worker.fetch(
+      new Request('https://auth.domon.ai/auth/login', { headers: { Accept: 'text/html' } }),
+      { ...env, AUTH_BRAND_NAME: 'Domon AI', ASSETS: encodedSpaAssets },
+      ctx,
+    );
+    expect(spaRes.status).toBe(200);
+    expect(spaRes.headers.get('content-encoding')).toBeNull();
+    expect(await spaRes.text()).toContain('<title>Domon AI</title>');
+
+    let seenStaticHeaders: Headers | null = null;
+    const static304Assets = {
+      fetch: async (req: Request) => {
+        seenStaticHeaders = new Headers(req.headers);
+        return new Response(null, { status: 304, headers: { etag: '"asset-v1"' } });
+      },
+    } as unknown as Fetcher;
+
+    const static304Res = await worker.fetch(
+      new Request('https://auth.domon.ai/auth/assets/app.js', {
+        headers: {
+          Cookie: 'domon_session=secret',
+          Authorization: 'Bearer topsecret',
+          'If-None-Match': '"asset-v1"',
+        },
+      }),
+      { ...env, ASSETS: static304Assets },
+      ctx,
+    );
+    expect(static304Res.status).toBe(304);
+    expect(static304Res.headers.get('etag')).toBe('"asset-v1"');
+    expect(seenStaticHeaders!.get('cookie')).toBeNull();
+    expect(seenStaticHeaders!.get('authorization')).toBeNull();
+    expect(seenStaticHeaders!.get('if-none-match')).toBe('"asset-v1"');
+  });
 });

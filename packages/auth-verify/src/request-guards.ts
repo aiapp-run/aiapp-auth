@@ -195,18 +195,20 @@ export async function cancelResponseBody(res: Request | Response): Promise<void>
   await res.body?.cancel().catch(() => {});
 }
 
-export async function readBoundedJsonResponse(
+export type BoundedTextReadResult =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly error: 'body_too_large' | 'invalid_text' };
+
+export async function readBoundedTextResponse(
   res: Request | Response,
   maxBytes: number,
-  maxDepth = 64,
-  allowEmpty = false,
-): Promise<BoundedJsonParseResult> {
+): Promise<BoundedTextReadResult> {
   const rawLength = res.headers.get('content-length');
   if (rawLength !== null) {
     const trimmedLength = rawLength.trim();
     if (!/^[0-9]+$/.test(trimmedLength)) {
       await cancelResponseBody(res);
-      return { ok: false, error: 'invalid_json' };
+      return { ok: false, error: 'invalid_text' };
     }
     const declared = Number.parseInt(trimmedLength, 10);
     if (!Number.isSafeInteger(declared) || declared > maxBytes) {
@@ -235,20 +237,40 @@ export async function readBoundedJsonResponse(
       text = parts.join('');
     } catch {
       await reader.cancel().catch(() => {});
-      return { ok: false, error: 'invalid_json' };
+      return { ok: false, error: 'invalid_text' };
     } finally {
       reader.releaseLock();
     }
   } else {
-    text = await res.text();
+    try {
+      text = await res.text();
+    } catch {
+      return { ok: false, error: 'invalid_text' };
+    }
     if (sharedEncoder.encode(text).byteLength > maxBytes) {
       return { ok: false, error: 'body_too_large' };
     }
   }
-  if (allowEmpty && text === '') {
+  return { ok: true, text };
+}
+
+export async function readBoundedJsonResponse(
+  res: Request | Response,
+  maxBytes: number,
+  maxDepth = 64,
+  allowEmpty = false,
+): Promise<BoundedJsonParseResult> {
+  const read = await readBoundedTextResponse(res, maxBytes);
+  if (!read.ok) {
+    return {
+      ok: false,
+      error: read.error === 'body_too_large' ? 'body_too_large' : 'invalid_json',
+    };
+  }
+  if (allowEmpty && read.text === '') {
     return { ok: true, value: {} };
   }
-  return parseBoundedJson(text, maxBytes, maxDepth);
+  return parseBoundedJson(read.text, maxBytes, maxDepth);
 }
 
 function splitHeaderListOutsideQuotes(header: string): string[] | null {

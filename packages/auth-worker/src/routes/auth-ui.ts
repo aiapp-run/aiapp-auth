@@ -5,6 +5,7 @@ import {
   jsonNoStoreResponse,
   methodNotAllowedResponse,
   notAcceptableResponse,
+  readBoundedTextResponse,
 } from '../lib/request-guards';
 import { resolveAuthBrandPayload, stampAuthUiBrandHtml } from '../lib/brand';
 import type { AuthRouteEnv } from '../lib/web-session';
@@ -189,6 +190,30 @@ authUiRouter.all('/auth/*', async (c) => {
     );
   }
 
+const MAX_AUTH_UI_HTML_BYTES = 1024 * 1024;
+const SAFE_ASSET_REQUEST_HEADERS = [
+  'accept',
+  'accept-encoding',
+  'if-none-match',
+  'if-modified-since',
+  'range',
+  'if-range',
+] as const;
+
+function buildSanitizedAssetRequest(targetUrl: URL, incoming: Request): Request {
+  const headers = new Headers();
+  for (const name of SAFE_ASSET_REQUEST_HEADERS) {
+    const value = incoming.headers.get(name);
+    if (value !== null) {
+      headers.set(name, value);
+    }
+  }
+  return new Request(targetUrl, {
+    method: incoming.method,
+    headers,
+  });
+}
+
   const url = new URL(c.req.url);
   if (AUTH_UI_SPA_PATHS.has(url.pathname)) {
     if (!acceptsMediaType(c.req.header('accept'), 'text/html')) {
@@ -199,7 +224,7 @@ authUiRouter.all('/auth/*', async (c) => {
       return invalidPanelResponse();
     }
     const indexUrl = new URL('/', url.origin);
-    const assetRes = await assets.fetch(new Request(indexUrl, c.req.raw));
+    const assetRes = await assets.fetch(new Request(indexUrl, { method: 'GET' }));
     if (!assetRes.ok) {
       await cancelResponseBody(assetRes);
       return jsonNoStoreResponse({ error: 'AUTH_UI_INDEX_MISSING', status: assetRes.status }, 503);
@@ -211,13 +236,17 @@ authUiRouter.all('/auth/*', async (c) => {
     headers.set('Referrer-Policy', 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
     headers.delete('Content-Length');
+    headers.delete('Content-Encoding');
     headers.delete('ETag');
     if (c.req.method === 'HEAD') {
       await cancelResponseBody(assetRes);
       return new Response(null, { status: 200, headers });
     }
-    const rawHtml = await assetRes.text();
-    const stampedHtml = stampAuthUiBrandHtml(rawHtml, resolveAuthBrandPayload(c.env));
+    const htmlRead = await readBoundedTextResponse(assetRes, MAX_AUTH_UI_HTML_BYTES);
+    if (!htmlRead.ok) {
+      return jsonNoStoreResponse({ error: 'AUTH_UI_INDEX_UNAVAILABLE' }, 502);
+    }
+    const stampedHtml = stampAuthUiBrandHtml(htmlRead.text, resolveAuthBrandPayload(c.env));
     return new Response(stampedHtml, {
       status: 200,
       headers,
@@ -226,8 +255,8 @@ authUiRouter.all('/auth/*', async (c) => {
 
   const strippedPath = url.pathname.replace(/^\/auth/, '') || '/';
   const assetUrl = new URL(`${strippedPath}${url.search}`, url.origin);
-  const assetRes = await assets.fetch(new Request(assetUrl, c.req.raw));
-  if (!assetRes.ok) {
+  const assetRes = await assets.fetch(buildSanitizedAssetRequest(assetUrl, c.req.raw));
+  if (!assetRes.ok && assetRes.status !== 304) {
     await cancelResponseBody(assetRes);
     return c.notFound();
   }
@@ -236,10 +265,14 @@ authUiRouter.all('/auth/*', async (c) => {
   if (strippedPath.startsWith('/assets/')) {
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   }
-  if (c.req.method === 'HEAD') {
+  if (c.req.method === 'HEAD' || assetRes.status === 304) {
     await cancelResponseBody(assetRes);
+    return new Response(null, {
+      status: assetRes.status,
+      headers,
+    });
   }
-  return new Response(c.req.method === 'HEAD' ? null : assetRes.body, {
+  return new Response(assetRes.body, {
     status: assetRes.status,
     headers,
   });
