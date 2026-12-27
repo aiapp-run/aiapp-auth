@@ -1,5 +1,6 @@
-import { SELF } from 'cloudflare:test';
+import { createExecutionContext, env, SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import worker from '../src/index';
 import {
   ACCOUNT_PANELS,
   parseAccountPanel,
@@ -131,5 +132,45 @@ describe('domon-auth-worker built auth-ui serving', () => {
       method: 'POST',
     });
     expect(methodNotAllowed.status).toBe(405);
+  });
+
+  it('serves /sitemap.xml and wires COMPLIANCE_HUB_ORIGIN & AUTH_OPERATOR_* on /terms and /privacy', async () => {
+    const sitemapRes = await SELF.fetch('https://domon.test/sitemap.xml');
+    expect(sitemapRes.status).toBe(200);
+    expect(sitemapRes.headers.get('content-type')).toContain('application/xml');
+    const sitemapXml = await sitemapRes.text();
+    expect(sitemapXml).toContain('<loc>https://domon.test/terms</loc>');
+    expect(sitemapXml).toContain('<loc>https://domon.test/privacy</loc>');
+
+    const hubRes = await worker.fetch(
+      new Request('https://domon.test/terms?lang=en'),
+      {
+        ...env,
+        COMPLIANCE_HUB_ORIGIN: 'https://hub.example.test',
+        AUTH_OPERATOR_NAME: 'Acme Identity Inc.',
+        AUTH_OPERATOR_ADDRESS: '200 Market St',
+        AUTH_SUPPORT_EMAIL: 'id-support@example.test',
+      },
+      createExecutionContext(),
+    );
+    expect(hubRes.status).toBe(200);
+    const hubHtml = await hubRes.text();
+    expect(hubHtml).toContain('https://hub.example.test/terms?lang=en');
+    expect(hubHtml).toContain('Acme Identity Inc.');
+    expect(hubHtml).toContain('id-support@example.test');
+    expect(hubHtml).toContain('hreflang="zh-CN"');
+
+    const unsafeRes = await worker.fetch(
+      new Request('https://domon.test/privacy?lang=zh-CN'),
+      {
+        ...env,
+        COMPLIANCE_HUB_ORIGIN: 'javascript:alert(1)',
+      },
+      createExecutionContext(),
+    );
+    expect(unsafeRes.status).toBe(200);
+    const unsafeHtml = await unsafeRes.text();
+    expect(unsafeHtml).not.toContain('javascript:');
+    expect(unsafeHtml).not.toContain('<p class="hub-banner">');
   });
 });

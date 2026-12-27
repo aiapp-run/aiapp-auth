@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { getSession } from '../lib/auth-client';
 import { fetchAuthBrand, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import {
   parseAccountPanel,
@@ -30,6 +32,7 @@ interface SessionItem {
   current: boolean;
 }
 
+const router = useRouter();
 const items = ref<AuthorizationItem[]>([]);
 const loading = ref(true);
 const error = ref('');
@@ -143,6 +146,19 @@ async function load() {
   const parsedPanel = parseAccountPanel(params.get('panel'));
   if (parsedPanel !== null) {
     activePanel.value = parsedPanel;
+  }
+  const currentTarget = `${window.location.pathname}${window.location.search}` || '/auth/apps';
+  try {
+    const { data } = await getSession();
+    if (cancelled) return;
+    if (!data || ('isAnonymous' in data.user && data.user.isAnonymous === true)) {
+      await router.replace({ path: '/', query: { redirect: currentTarget } });
+      return;
+    }
+  } catch {
+    if (cancelled) return;
+    await router.replace({ path: '/', query: { redirect: currentTarget } });
+    return;
   }
   await Promise.all([loadAuthorizations(), loadSessions(), loadAiPolicy()]);
 }

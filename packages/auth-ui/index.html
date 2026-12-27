@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M16 7a5 5 0 0 1 5 5v2h1a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h1v-2a5 5 0 0 1 5-5zm0 2.5A2.5 2.5 0 0 0 13.5 12v2h5v-2A2.5 2.5 0 0 0 16 9.5z' fill='white'/%3E%3C/svg%3E" />
     <title>AI App Auth · Account</title>
     <style>
       :root, :root[data-theme="light"] {
@@ -241,6 +242,23 @@
       .domon-auth-error {
         color: #b91c1c;
         font-size: 0.9rem;
+      }
+      .domon-auth-hint {
+        color: var(--color-muted);
+        font-size: 0.8rem;
+      }
+      .domon-auth-consent {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        font-size: 0.84rem;
+        color: var(--color-muted);
+        line-height: 1.45;
+        cursor: pointer;
+      }
+      .domon-auth-consent input[type="checkbox"] {
+        margin-top: 3px;
+        flex: 0 0 auto;
       }
       :focus-visible {
         outline: 2px solid var(--color-focus);

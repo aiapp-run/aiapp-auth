@@ -22,6 +22,10 @@ export interface DomonAuthBindings {
   AUTH_BRAND_ACCENT?: string;
   AUTH_BRAND_TERMS_URL?: string;
   AUTH_BRAND_PRIVACY_URL?: string;
+  COMPLIANCE_HUB_ORIGIN?: string;
+  AUTH_SUPPORT_EMAIL?: string;
+  AUTH_OPERATOR_NAME?: string;
+  AUTH_OPERATOR_ADDRESS?: string;
   AUTH_COOKIE_DOMAIN?: string;
   RESEND_API_KEY?: string;
   AUTH_EMAIL_FROM?: string;

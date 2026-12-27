@@ -28,17 +28,46 @@ export function safeBrandLegalUrl(raw: string | undefined): string | undefined {
   }
 }
 
+export function safeComplianceHubOrigin(raw: string | undefined): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (trimmed.length === 0 || trimmed.length > 256 || /[\u0000-\u0020\u007f-\u009f]/.test(trimmed)) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const isLoopback =
+      parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]';
+    if (
+      (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) ||
+      parsed.username !== '' ||
+      parsed.password !== ''
+    ) {
+      return undefined;
+    }
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
 export function resolveAuthBrandPayload(
   env: Pick<
     DomonAuthBindings,
-    'AUTH_BRAND_NAME' | 'AUTH_BRAND_SUBTITLE' | 'AUTH_BRAND_ACCENT' | 'AUTH_BRAND_TERMS_URL' | 'AUTH_BRAND_PRIVACY_URL'
+    | 'AUTH_BRAND_NAME'
+    | 'AUTH_BRAND_SUBTITLE'
+    | 'AUTH_BRAND_ACCENT'
+    | 'AUTH_BRAND_TERMS_URL'
+    | 'AUTH_BRAND_PRIVACY_URL'
+    | 'COMPLIANCE_HUB_ORIGIN'
   >,
 ): AuthWorkerBrandPayload {
   const rawName = env.AUTH_BRAND_NAME?.trim() ?? '';
   const rawSubtitle = env.AUTH_BRAND_SUBTITLE?.trim() ?? '';
   const rawAccent = env.AUTH_BRAND_ACCENT?.trim() ?? '';
-  const termsUrl = safeBrandLegalUrl(env.AUTH_BRAND_TERMS_URL);
-  const privacyUrl = safeBrandLegalUrl(env.AUTH_BRAND_PRIVACY_URL);
+  const hubOrigin = safeComplianceHubOrigin(env.COMPLIANCE_HUB_ORIGIN);
+  const termsUrl = safeBrandLegalUrl(env.AUTH_BRAND_TERMS_URL) ?? (hubOrigin ? `${hubOrigin}/terms` : undefined);
+  const privacyUrl = safeBrandLegalUrl(env.AUTH_BRAND_PRIVACY_URL) ?? (hubOrigin ? `${hubOrigin}/privacy` : undefined);
   return {
     name: rawName.length > 0 && rawName.length <= 80 ? rawName : 'AI App Auth',
     subtitle: rawSubtitle.length > 0 && rawSubtitle.length <= 160 ? rawSubtitle : 'Open AI App Identity & OAuth2',

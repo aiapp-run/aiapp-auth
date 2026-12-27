@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { createAuth } from './auth';
 import type { DomonAuthBindings } from './env';
-import { resolveAuthBrandPayload, resolveAuthCanonicalOrigin } from './lib/brand';
+import { resolveAuthBrandPayload, resolveAuthCanonicalOrigin, safeComplianceHubOrigin } from './lib/brand';
 import { appOAuthAuthResponse } from './lib/oauth-provider';
 import {
   acceptsMediaType,
@@ -331,12 +331,30 @@ function resolveAuthLegalLocale(
   return (acceptLangHeader ?? '').toLowerCase().includes('zh') ? 'zh-CN' : 'en';
 }
 
+interface AuthLegalRenderOptions {
+  readonly brandName: string;
+  readonly locale: 'zh-CN' | 'en';
+  readonly canonicalUrl: string;
+  readonly hubOrigin?: string | undefined;
+  readonly supportEmail?: string | undefined;
+  readonly operatorName?: string | undefined;
+  readonly operatorAddress?: string | undefined;
+}
+
+function readSafeLegalField(raw: string | undefined, maxLen: number): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > maxLen || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 function renderAuthLegalHtml(
   kind: 'terms' | 'privacy',
-  brandName: string,
-  locale: 'zh-CN' | 'en',
-  canonicalUrl: string,
+  opts: AuthLegalRenderOptions,
 ): string {
+  const { brandName, locale, canonicalUrl, hubOrigin, supportEmail, operatorName, operatorAddress } = opts;
   const isZh = locale === 'zh-CN';
   const title =
     kind === 'terms'
@@ -347,22 +365,102 @@ function renderAuthLegalHtml(
         ? `${brandName} 隐私政策`
         : `${brandName} Privacy Policy`;
   const heading = escapeLegalHtml(title);
-  const body =
+  const operatorLine = isZh
+    ? operatorName
+      ? `运营主体：${operatorName}${operatorAddress ? `（注册地址：${operatorAddress}）` : ''}`
+      : '运营主体：独立部署的身份认证实例（由当前部署方负责运营与合规）'
+    : operatorName
+      ? `Operating entity: ${operatorName}${operatorAddress ? ` (Address: ${operatorAddress})` : ''}`
+      : 'Operating entity: Self-hosted identity instance (operated by the deploying organization)';
+  const contactLine = isZh
+    ? supportEmail
+      ? `支持与隐私联系邮箱：${supportEmail}`
+      : '支持与隐私联系：请通过部署方公示的官方支持邮箱联系'
+    : supportEmail
+      ? `Support & privacy contact: ${supportEmail}`
+      : 'Support & privacy contact: Please contact the deploying organization via its published support channel';
+  const hubLinkHtml = hubOrigin
+    ? isZh
+      ? `<p class="hub-banner">完整平台商户条款、退款与合规文档请参阅：<a href="${escapeLegalHtml(`${hubOrigin}/${kind}?lang=zh`)}">${escapeLegalHtml(`${hubOrigin}/${kind}`)}</a></p>`
+      : `<p class="hub-banner">For full platform merchant terms, refund, and compliance disclosures, see: <a href="${escapeLegalHtml(`${hubOrigin}/${kind}?lang=en`)}">${escapeLegalHtml(`${hubOrigin}/${kind}`)}</a></p>`
+    : '';
+
+  const sections: readonly { readonly h2: string; readonly p: string }[] =
     kind === 'terms'
       ? isZh
-        ? `${brandName} 提供身份认证、OAuth2/PKCE 应用授权与会话管理服务。使用本认证服务即表示您同意妥善保管登录凭证，不进行未授权访问、凭证撞库或滥用行为，并在授权第三方 AI 应用时审慎核对所授予的权限范围（如 app:identity）。`
-        : `${brandName} provides authentication, OAuth2/PKCE app authorization, and session management. By using this service, you agree to safeguard your credentials, refrain from unauthorized access or credential abuse, and review requested permission scopes (such as app:identity) when authorizing AI Apps.`
+        ? [
+            {
+              h2: '1. 服务范围与账号责任',
+              p: `${brandName} 提供统一身份认证、OAuth2/PKCE 应用授权与活跃会话管理。使用本认证服务即表示您已满 18 周岁（或在监护人同意下满 13 周岁），同意妥善保管登录凭证、不实施未授权访问或撞库攻击，并在授权第三方 AI 应用时核对所请求权限（如 app:identity）。`,
+            },
+            {
+              h2: '2. 授权管理与安全终止',
+              p: '您可随时在登录后进入账户管理页（/auth/apps）查看并撤销已授权应用或登出所有活跃会话。如发现欺诈、凭证滥用或危害平台安全的行为，运营方有权立即吊销会话并暂停账号访问。',
+            },
+            {
+              h2: '3. 主体与联系方式',
+              p: `${operatorLine}。${contactLine}。`,
+            },
+          ]
+        : [
+            {
+              h2: '1. Scope, Eligibility & Account Responsibilities',
+              p: `${brandName} provides unified authentication, OAuth2/PKCE app authorization, and active session management. By using this service, you confirm you are at least 18 years old (or 13+ with verifiable parental consent), agree to safeguard credentials against unauthorized access or abuse, and agree to review requested permission scopes (such as app:identity) before authorizing AI Apps.`,
+            },
+            {
+              h2: '2. Authorization Control & Security Enforcement',
+              p: 'You may review connected apps, revoke OAuth2 grants, or sign out all active sessions at any time in account settings (/auth/apps). We may suspend access or revoke sessions for fraud, credential abuse, or security threats.',
+            },
+            {
+              h2: '3. Operator & Contact',
+              p: `${operatorLine}. ${contactLine}.`,
+            },
+          ]
       : isZh
-        ? `${brandName} 仅在身份验证、会话安全与应用授权确认所需的最小范围内处理账号邮箱、会话标识及授权记录，不出售个人数据。依据 GDPR 与 PIPL 原则，您可在账户设置中撤销已授权应用或联系站点管理员申请导出及删除账户数据。`
-        : `${brandName} processes only the minimum account email, session identifiers, and authorization records required for sign-in, session security, and app consent, and never sells personal data. Consistent with GDPR and PIPL principles, you may revoke app authorizations in account settings or contact the site administrator for data export or erasure.`;
-  const escapedDesc = escapeLegalHtml(body.slice(0, 200));
+        ? [
+            {
+              h2: '1. 数据最小化处理范围与 Cookie 说明',
+              p: `${brandName} 仅在身份验证、会话安全、密码找回与应用授权确认所需的最小范围内处理账号邮箱、加密口令摘要、会话标识及授权记录，绝不出售个人数据。仅使用维持登录态所需的必要 HttpOnly Cookie 与语言偏好 Cookie（aiapp_locale），无广告追踪。`,
+            },
+            {
+              h2: '2. 数据留存与您的权利（GDPR / CCPA / PIPL）',
+              p: '账户与授权记录在账户存续期间保留；您可随时登录 /auth/apps 撤销已授权应用及活跃会话。如需导出或删除个人数据，请通过下方联系方式提交请求，经核验后将在 15 个工作日内处理（法定安全审计留存除外）。',
+            },
+            {
+              h2: '3. 数据控制者与联系方式',
+              p: `${operatorLine}。${contactLine}。`,
+            },
+          ]
+        : [
+            {
+              h2: '1. Minimal Data Processing & Strictly Necessary Cookies',
+              p: `${brandName} processes only the minimum account email, salted password hash, session identifiers, and OAuth2 consent records required for sign-in, session security, and app authorization. We never sell or share personal data for advertising. Only strictly necessary HttpOnly session cookies and locale preference cookies (aiapp_locale) are used.`,
+            },
+            {
+              h2: '2. Retention & Your Rights (GDPR / CCPA / PIPL)',
+              p: 'Account and consent records are retained while your account remains active. You may revoke app authorizations and active sessions directly at /auth/apps at any time. To request data export or erasure, contact the channel below; verified requests are fulfilled within 15 business days subject to statutory security/audit retention.',
+            },
+            {
+              h2: '3. Data Controller & Contact',
+              p: `${operatorLine}. ${contactLine}.`,
+            },
+          ];
+
+  const escapedDesc = escapeLegalHtml(sections[0]!.p.slice(0, 200));
   const escapedCanonical = escapeLegalHtml(canonicalUrl);
   const backLabel = isZh ? '← 返回登录' : '← Back to Sign In';
+  const accountLabel = isZh ? '账户与已授权应用' : 'Account & Connected Apps';
   const otherHref = kind === 'terms' ? `/privacy?lang=${locale}` : `/terms?lang=${locale}`;
   const otherLabel =
     kind === 'terms' ? (isZh ? '隐私政策' : 'Privacy Policy') : isZh ? '服务条款' : 'Terms of Service';
   const toggleHref = `/${kind}?lang=${isZh ? 'en' : 'zh-CN'}`;
   const toggleLabel = isZh ? 'English' : '中文';
+  const effectiveLabel = isZh ? '生效日期：2026-01-01' : 'Effective Date: 2026-01-01';
+  const sectionsHtml = sections
+    .map((s) => `<section class="card"><h2>${escapeLegalHtml(s.h2)}</h2><p>${escapeLegalHtml(s.p)}</p></section>`)
+    .join('\n  ');
+  const enAlt = escapeLegalHtml(`${canonicalUrl}?lang=en`);
+  const zhAlt = escapeLegalHtml(`${canonicalUrl}?lang=zh-CN`);
   return `<!doctype html>
 <html lang="${locale}">
 <head>
@@ -371,6 +469,9 @@ function renderAuthLegalHtml(
   <title>${heading}</title>
   <meta name="description" content="${escapedDesc}" />
   <link rel="canonical" href="${escapedCanonical}" />
+  <link rel="alternate" hreflang="en" href="${enAlt}" />
+  <link rel="alternate" hreflang="zh-CN" href="${zhAlt}" />
+  <link rel="alternate" hreflang="x-default" href="${escapedCanonical}" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${heading}" />
   <meta property="og:description" content="${escapedDesc}" />
@@ -380,17 +481,23 @@ function renderAuthLegalHtml(
   <meta name="twitter:description" content="${escapedDesc}" />
   <style>
     :root { color-scheme: light dark; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; max-width: 720px; margin-inline: auto; padding: 36px 20px; line-height: 1.7; background: #f8fafc; color: #0f172a; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; max-width: 760px; margin-inline: auto; padding: 36px 20px; line-height: 1.7; background: #f8fafc; color: #0f172a; }
     @media (prefers-color-scheme: dark) { body { background: #0b1120; color: #f1f5f9; } }
     a { color: #2563eb; text-decoration: none; font-weight: 500; }
     a:hover { text-decoration: underline; }
-    .card { padding: 20px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.35); }
+    .meta { color: #64748b; font-size: 0.9rem; margin-top: -6px; margin-bottom: 18px; }
+    .hub-banner { padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(37, 99, 235, 0.35); background: rgba(37, 99, 235, 0.08); margin-bottom: 16px; }
+    .card { padding: 18px 20px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.35); margin-bottom: 14px; }
+    .card h2 { margin: 0 0 8px; font-size: 1.05rem; }
+    .card p { margin: 0; }
   </style>
 </head>
 <body>
-  <p><a href="/auth?lang=${locale}">${escapeLegalHtml(backLabel)}</a> · <a href="${escapeLegalHtml(otherHref)}">${escapeLegalHtml(otherLabel)}</a> · <a href="${escapeLegalHtml(toggleHref)}">${escapeLegalHtml(toggleLabel)}</a></p>
+  <p><a href="/auth?lang=${locale}">${escapeLegalHtml(backLabel)}</a> · <a href="/auth/apps?lang=${locale}">${escapeLegalHtml(accountLabel)}</a> · <a href="${escapeLegalHtml(otherHref)}">${escapeLegalHtml(otherLabel)}</a> · <a href="${escapeLegalHtml(toggleHref)}">${escapeLegalHtml(toggleLabel)}</a></p>
   <h1>${heading}</h1>
-  <section class="card"><p>${escapeLegalHtml(body)}</p></section>
+  <p class="meta">${escapeLegalHtml(effectiveLabel)}</p>
+  ${hubLinkHtml}
+  ${sectionsHtml}
 </body>
 </html>`;
 }
@@ -415,7 +522,15 @@ function renderAuthLegalHtml(
       const locale = resolveAuthLegalLocale(reqUrl, c.req.header('accept-language'), cookieHeader);
       const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL);
       const canonicalUrl = `${canonicalOrigin}/${legalKind}`;
-      const html = renderAuthLegalHtml(legalKind, brandName, locale, canonicalUrl);
+      const html = renderAuthLegalHtml(legalKind, {
+        brandName,
+        locale,
+        canonicalUrl,
+        hubOrigin: safeComplianceHubOrigin(c.env.COMPLIANCE_HUB_ORIGIN),
+        supportEmail: readSafeLegalField(c.env.AUTH_SUPPORT_EMAIL, 254),
+        operatorName: readSafeLegalField(c.env.AUTH_OPERATOR_NAME, 160),
+        operatorAddress: readSafeLegalField(c.env.AUTH_OPERATOR_ADDRESS, 280),
+      });
       const headers: Record<string, string> = {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': cookieLocale !== null ? 'private, no-store' : 'public, max-age=300',
@@ -428,15 +543,34 @@ function renderAuthLegalHtml(
     app.all(routePath, () => methodNotAllowedResponse(['GET', 'HEAD']));
   }
 
-  const ROBOTS_TXT_BODY = 'User-agent: *\nDisallow: /api/\nDisallow: /auth/\nAllow: /terms\nAllow: /privacy\n';
   app.on(['GET', 'HEAD'], '/robots.txt', (c) => {
+    const reqUrl = new URL(c.req.url);
+    const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL);
+    const body = `User-agent: *\nDisallow: /api/\nDisallow: /auth/\nAllow: /terms\nAllow: /privacy\nSitemap: ${canonicalOrigin}/sitemap.xml\n`;
     const headers: Record<string, string> = {
       'content-type': 'text/plain; charset=utf-8',
       'cache-control': 'public, max-age=300',
     };
-    return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(ROBOTS_TXT_BODY, 200, headers);
+    return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(body, 200, headers);
   });
   app.all('/robots.txt', () => methodNotAllowedResponse(['GET', 'HEAD']));
+
+  app.on(['GET', 'HEAD'], '/sitemap.xml', (c) => {
+    const reqUrl = new URL(c.req.url);
+    const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL);
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      `  <url><loc>${escapeLegalHtml(`${canonicalOrigin}/terms`)}</loc></url>\n` +
+      `  <url><loc>${escapeLegalHtml(`${canonicalOrigin}/privacy`)}</loc></url>\n` +
+      `</urlset>\n`;
+    const headers: Record<string, string> = {
+      'content-type': 'application/xml; charset=utf-8',
+      'cache-control': 'public, max-age=300',
+    };
+    return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(xml, 200, headers);
+  });
+  app.all('/sitemap.xml', () => methodNotAllowedResponse(['GET', 'HEAD']));
 
   app.route('/', authUiRouter);
   app.route('/', productAuthRouter);

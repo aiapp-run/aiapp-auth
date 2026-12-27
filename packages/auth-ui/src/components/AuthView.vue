@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { getSession, signIn, signUp } from '../lib/auth-client';
 import { fetchAuthBrand, localizeAuthBrandSubtitle, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { sanitizeUiErrorMessage } from '../lib/bounded-json';
@@ -8,6 +8,7 @@ import { authLocale, t } from '../lib/i18n';
 import { entryRedirectTarget, navigateToTarget, redirectFromLocation } from '../lib/redirect';
 
 const route = useRoute();
+const router = useRouter();
 const tab = ref<'login' | 'register'>('login');
 const checkingSession = ref(true);
 const busy = ref(false);
@@ -17,6 +18,17 @@ const brand = ref<AuthBrandConfig>(readInitialAuthBrand());
 const email = ref('');
 const password = ref('');
 const name = ref('');
+const acceptedTerms = ref(false);
+
+function completeAuthenticatedNavigation(target: string): void {
+  if (target === '/') {
+    const panel = typeof route.query.panel === 'string' && route.query.panel.length > 0 ? route.query.panel : undefined;
+    void router.replace(panel ? { path: '/apps', query: { panel } } : { path: '/apps' });
+    checkingSession.value = false;
+    return;
+  }
+  navigateToTarget(target);
+}
 
 watch(
   () => route.query.tab,
@@ -50,7 +62,7 @@ onMounted(async () => {
     const { data } = await getSession();
     if (sessionCheckCancelled) return;
     if (data && !('isAnonymous' in data.user && data.user.isAnonymous === true)) {
-      navigateToTarget(target);
+      completeAuthenticatedNavigation(target);
       return;
     }
   } catch {
@@ -61,6 +73,10 @@ onMounted(async () => {
 
 async function submit() {
   if (busy.value) return;
+  if (tab.value === 'register' && !acceptedTerms.value) {
+    errorMessage.value = t('auth.acceptTerms');
+    return;
+  }
   busy.value = true;
   errorMessage.value = '';
   const target = entryRedirectTarget(route.query.redirect);
@@ -85,7 +101,7 @@ async function submit() {
         return;
       }
     }
-    navigateToTarget(target);
+    completeAuthenticatedNavigation(target);
   } catch {
     errorMessage.value = t('auth.requestFailed');
   } finally {
@@ -150,6 +166,11 @@ async function submit() {
             minlength="8"
             :aria-invalid="errorMessage !== '' ? true : undefined"
           />
+          <small v-if="tab === 'register'" class="domon-auth-hint">{{ t('auth.passwordHint') }}</small>
+        </label>
+        <label v-if="tab === 'register'" class="domon-auth-consent">
+          <input v-model="acceptedTerms" type="checkbox" required />
+          <span>{{ t('auth.acceptTerms') }}</span>
         </label>
         <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">
           {{ tab === 'register' ? t('auth.createAccount') : t('auth.signInButton') }}
