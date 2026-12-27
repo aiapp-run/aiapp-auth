@@ -181,7 +181,7 @@ async function submit() {
               target="_blank"
               rel="noopener noreferrer"
               @click.stop
-            >{{ t('auth.privacyLink') }}</a>{{ t('auth.acceptTermsSuffix') }}
+            >{{ t('auth.privacyPolicyLink') }}</a>{{ t('auth.acceptTermsSuffix') }}
           </span>
         </label>
         <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">
