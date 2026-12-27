@@ -257,8 +257,18 @@
         cursor: pointer;
       }
       .domon-auth-consent input[type="checkbox"] {
-        margin-top: 3px;
-        flex: 0 0 auto;
+        width: 16px;
+        height: 16px;
+        padding: 0;
+        margin: 3px 0 0;
+        flex: 0 0 16px;
+        accent-color: var(--color-primary);
+        cursor: pointer;
+      }
+      .domon-auth-consent a {
+        color: var(--color-link);
+        text-decoration: underline;
+        text-underline-offset: 2px;
       }
       :focus-visible {
         outline: 2px solid var(--color-focus);

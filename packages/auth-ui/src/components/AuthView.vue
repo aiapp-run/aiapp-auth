@@ -170,7 +170,19 @@ async function submit() {
         </label>
         <label v-if="tab === 'register'" class="domon-auth-consent">
           <input v-model="acceptedTerms" type="checkbox" required />
-          <span>{{ t('auth.acceptTerms') }}</span>
+          <span>
+            {{ t('auth.acceptTermsPrefix') }}<a
+              :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)"
+              target="_blank"
+              rel="noopener noreferrer"
+              @click.stop
+            >{{ t('auth.termsLink') }}</a>{{ t('auth.acceptTermsAnd') }}<a
+              :href="localizedBrandLegalUrl(brand.privacyUrl ?? '/privacy', authLocale)"
+              target="_blank"
+              rel="noopener noreferrer"
+              @click.stop
+            >{{ t('auth.privacyLink') }}</a>{{ t('auth.acceptTermsSuffix') }}
+          </span>
         </label>
         <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">
           {{ tab === 'register' ? t('auth.createAccount') : t('auth.signInButton') }}

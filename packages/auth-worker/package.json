@@ -17,7 +17,7 @@
   "scripts": {
     "build:ui": "pnpm --filter @aiapp-run/auth-ui build",
     "predev": "pnpm run build:ui",
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --config wrangler.jsonc",
     "worker:dev": "vite dev",
     "worker:build": "pnpm run build:ui && vite build",
     "typecheck": "tsc --noEmit",

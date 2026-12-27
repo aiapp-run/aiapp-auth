@@ -482,22 +482,31 @@ function renderAuthLegalHtml(
   <style>
     :root { color-scheme: light dark; }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; max-width: 760px; margin-inline: auto; padding: 36px 20px; line-height: 1.7; background: #f8fafc; color: #0f172a; }
-    @media (prefers-color-scheme: dark) { body { background: #0b1120; color: #f1f5f9; } }
-    a { color: #2563eb; text-decoration: none; font-weight: 500; }
+    a { color: #1d4ed8; text-decoration: none; font-weight: 500; }
     a:hover { text-decoration: underline; }
-    .meta { color: #64748b; font-size: 0.9rem; margin-top: -6px; margin-bottom: 18px; }
+    .meta { color: #475569; font-size: 0.9rem; margin-top: -6px; margin-bottom: 18px; }
     .hub-banner { padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(37, 99, 235, 0.35); background: rgba(37, 99, 235, 0.08); margin-bottom: 16px; }
     .card { padding: 18px 20px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.35); margin-bottom: 14px; }
     .card h2 { margin: 0 0 8px; font-size: 1.05rem; }
     .card p { margin: 0; }
+    nav { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; font-size: 0.92rem; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0b1120; color: #f1f5f9; }
+      a { color: #60a5fa; }
+      .meta { color: #94a3b8; }
+      .hub-banner { border-color: rgba(96, 165, 250, 0.45); background: rgba(59, 130, 246, 0.14); }
+      .card { background: #111827; border-color: #1e293b; }
+    }
   </style>
 </head>
 <body>
-  <p><a href="/auth?lang=${locale}">${escapeLegalHtml(backLabel)}</a> · <a href="/auth/apps?lang=${locale}">${escapeLegalHtml(accountLabel)}</a> · <a href="${escapeLegalHtml(otherHref)}">${escapeLegalHtml(otherLabel)}</a> · <a href="${escapeLegalHtml(toggleHref)}">${escapeLegalHtml(toggleLabel)}</a></p>
-  <h1>${heading}</h1>
-  <p class="meta">${escapeLegalHtml(effectiveLabel)}</p>
-  ${hubLinkHtml}
-  ${sectionsHtml}
+  <main>
+    <nav aria-label="Legal navigation"><a href="/auth?lang=${locale}">${escapeLegalHtml(backLabel)}</a><a href="/auth/apps?lang=${locale}">${escapeLegalHtml(accountLabel)}</a><a href="${escapeLegalHtml(otherHref)}">${escapeLegalHtml(otherLabel)}</a><a href="${escapeLegalHtml(toggleHref)}">${escapeLegalHtml(toggleLabel)}</a></nav>
+    <h1>${heading}</h1>
+    <p class="meta">${escapeLegalHtml(effectiveLabel)}</p>
+    ${hubLinkHtml}
+    ${sectionsHtml}
+  </main>
 </body>
 </html>`;
 }
