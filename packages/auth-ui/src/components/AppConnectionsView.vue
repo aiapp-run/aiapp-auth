@@ -223,6 +223,7 @@ async function revokeSession(sessionId: string) {
     revokeStatus.value = t('connections.sessionRevoked');
     if (revokingCurrent) {
       activeSessions.value = [];
+      items.value = [];
       signedOutAll.value = true;
     } else {
       await loadSessions();
@@ -255,6 +256,7 @@ async function signOutAllSessions() {
     );
     const revoked = parseRevokedCount(revokeRaw);
     activeSessions.value = [];
+    items.value = [];
     signedOutAll.value = true;
     revokeStatus.value =
       revoked === null
