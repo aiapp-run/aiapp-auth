@@ -5,7 +5,7 @@ export function formatConnectedClientName(clientId: string): string {
   const normalized = clientId.trim().toLowerCase();
   if (normalized.startsWith('comfyui')) return 'ComfyUI Studio';
   if (normalized.startsWith('domon')) return 'DomonAI Workspace';
-  if (normalized.startsWith('store') || normalized.includes('app-store')) return 'AI App Store';
+  if (normalized.startsWith('store') || normalized.includes('app-store') || normalized.includes('app_store')) return 'AI App Store';
   if (normalized.startsWith('dsh')) return 'DSH Workspace';
   if (normalized.startsWith('vivari')) return 'Vivari Studio';
   if (normalized.startsWith('gitcell')) return 'GitCell';
@@ -44,8 +44,11 @@ export function formatConnectedScopes(
     readonly email: string;
   },
 ): string {
+  const trimmed = rawScopes.trim();
   const tokens = parseScopeTokens(rawScopes);
-  if (tokens.length === 0) return rawScopes;
+  if (tokens.length === 0) {
+    return trimmed === '' || trimmed === '[]' ? '' : rawScopes;
+  }
   return tokens
     .map((scope) => {
       if (scope === 'app:identity' || scope === 'openid') return labels.identity;

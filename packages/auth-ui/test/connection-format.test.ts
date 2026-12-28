@@ -11,6 +11,7 @@ describe('connection-format', () => {
     assert.equal(formatConnectedClientName('comfyui_domon-comfyui'), 'ComfyUI Studio');
     assert.equal(formatConnectedClientName('domon-web'), 'DomonAI Workspace');
     assert.equal(formatConnectedClientName('aiapp-store'), 'AI App Store');
+    assert.equal(formatConnectedClientName('aiapp_store'), 'AI App Store');
     assert.equal(formatConnectedClientName('dsh-site'), 'DSH Workspace');
     assert.equal(formatConnectedClientName('vivari-studio'), 'Vivari Studio');
     assert.equal(formatConnectedClientName('gitcell-local'), 'GitCell');
@@ -43,5 +44,7 @@ describe('connection-format', () => {
       formatConnectedScopes('openid profile email custom:read', labels),
       'Basic identity verification · Profile info · Email address · custom:read',
     );
+    assert.equal(formatConnectedScopes('[]', labels), '');
+    assert.equal(formatConnectedScopes('   ', labels), '');
   });
 });

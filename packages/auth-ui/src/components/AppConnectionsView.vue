@@ -322,7 +322,7 @@ onMounted(() => {
           <span>
             <strong>{{ formatClientName(item.clientId) }}</strong>
             <template v-if="formatClientName(item.clientId) !== item.clientId"> ({{ item.clientId }})</template>
-            · {{ formatScopes(item.scopes) }}
+            <template v-if="formatScopes(item.scopes)"> · {{ formatScopes(item.scopes) }}</template>
           </span>
           <button type="button" @click="revoke(item.clientId, item.consentId)">{{ t('connections.disconnectApp') }}</button>
         </li>
