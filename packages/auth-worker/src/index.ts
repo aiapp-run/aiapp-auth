@@ -461,13 +461,22 @@ function renderAuthLegalHtml(
     .join('\n  ');
   const enAlt = escapeLegalHtml(`${canonicalUrl}?lang=en`);
   const zhAlt = escapeLegalHtml(`${canonicalUrl}?lang=zh-CN`);
+  const ogImage = (() => {
+    try {
+      return escapeLegalHtml(`${new URL(canonicalUrl).origin}/og-image.svg`);
+    } catch {
+      return '';
+    }
+  })();
   return `<!doctype html>
 <html lang="${locale}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563EB'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='700' font-size='17' fill='%23FFFFFF'%3EA%3C/text%3E%3C/svg%3E" />
   <title>${heading}</title>
   <meta name="description" content="${escapedDesc}" />
+  <meta name="robots" content="index, follow" />
   <link rel="canonical" href="${escapedCanonical}" />
   <link rel="alternate" hreflang="en" href="${enAlt}" />
   <link rel="alternate" hreflang="zh-CN" href="${zhAlt}" />
@@ -476,6 +485,7 @@ function renderAuthLegalHtml(
   <meta property="og:title" content="${heading}" />
   <meta property="og:description" content="${escapedDesc}" />
   <meta property="og:url" content="${escapedCanonical}" />
+  ${ogImage ? `<meta property="og:image" content="${ogImage}" />\n  <meta name="twitter:image" content="${ogImage}" />` : ''}
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="${heading}" />
   <meta name="twitter:description" content="${escapedDesc}" />
@@ -563,6 +573,29 @@ function renderAuthLegalHtml(
     return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(body, 200, headers);
   });
   app.all('/robots.txt', () => methodNotAllowedResponse(['GET', 'HEAD']));
+
+  app.on(['GET', 'HEAD'], '/favicon.ico', (c) => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2563EB"/><text x="16" y="22" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" font-size="17" fill="#FFFFFF">A</text></svg>';
+    const headers: Record<string, string> = {
+      'content-type': 'image/svg+xml; charset=utf-8',
+      'cache-control': 'public, max-age=86400',
+    };
+    return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(svg, 200, headers);
+  });
+  app.all('/favicon.ico', () => methodNotAllowedResponse(['GET', 'HEAD']));
+
+  app.on(['GET', 'HEAD'], '/og-image.svg', (c) => {
+    const brand = resolveAuthBrandPayload(c.env);
+    const safeBrand = escapeLegalHtml(brand.name);
+    const safeSubtitle = escapeLegalHtml(brand.subtitle);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#0B1120"/><rect x="64" y="64" width="1072" height="502" rx="28" fill="#111827" stroke="#1E293B" stroke-width="2"/><text x="120" y="270" font-family="system-ui,sans-serif" font-weight="700" font-size="64" fill="#F8FAFC">${safeBrand}</text><text x="120" y="345" font-family="system-ui,sans-serif" font-size="30" fill="#94A3B8">${safeSubtitle}</text></svg>`;
+    const headers: Record<string, string> = {
+      'content-type': 'image/svg+xml; charset=utf-8',
+      'cache-control': 'public, max-age=3600',
+    };
+    return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(svg, 200, headers);
+  });
+  app.all('/og-image.svg', () => methodNotAllowedResponse(['GET', 'HEAD']));
 
   app.on(['GET', 'HEAD'], '/sitemap.xml', (c) => {
     const reqUrl = new URL(c.req.url);
