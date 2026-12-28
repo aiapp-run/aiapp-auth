@@ -170,7 +170,7 @@ async function load() {
   try {
     const { data } = await getSession();
     if (cancelled) return;
-    if (!data || ('isAnonymous' in data.user && data.user.isAnonymous === true)) {
+    if (!data || !isSafeObjectRecord(data.user) || Reflect.get(data.user, 'isAnonymous') === true) {
       await router.replace({ path: '/', query: { redirect: currentTarget } });
       return;
     }
@@ -203,6 +203,7 @@ async function revoke(clientId: string, consentId: string) {
 
 async function revokeSession(sessionId: string) {
   if (revokingSessionId.value !== null || revokingAll.value) return;
+  const revokingCurrent = activeSessions.value.some((s) => s.id === sessionId && s.current);
   revokingSessionId.value = sessionId;
   revokeStatus.value = '';
   revokeError.value = '';
@@ -220,7 +221,12 @@ async function revokeSession(sessionId: string) {
     );
     cancelResponseBody(res);
     revokeStatus.value = t('connections.sessionRevoked');
-    await loadSessions();
+    if (revokingCurrent) {
+      activeSessions.value = [];
+      signedOutAll.value = true;
+    } else {
+      await loadSessions();
+    }
   } catch (err) {
     revokeError.value = sanitizeUiErrorMessage(err, t('connections.errRevokeSession'));
   } finally {
@@ -340,7 +346,7 @@ onMounted(() => {
         </button>
         <router-link
           v-if="signedOutAll || (!sessionsLoading && activeSessions.length === 0)"
-          to="/"
+          :to="authLocale === 'zh-CN' ? { path: '/', query: { lang: 'zh-CN' } } : '/'"
           class="domon-auth-submit"
           data-testid="sign-in-again-link"
         >
