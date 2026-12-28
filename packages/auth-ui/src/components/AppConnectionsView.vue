@@ -16,6 +16,7 @@ import {
   sanitizeUiErrorMessage,
 } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
+import { formatConnectedClientName, formatConnectedScopes } from '../lib/connection-format';
 import { authLocale, t } from '../lib/i18n';
 
 interface AuthorizationItem {
@@ -68,44 +69,15 @@ function formatSessionTimestamp(raw: string): string {
 }
 
 function formatClientName(clientId: string): string {
-  const normalized = clientId.trim().toLowerCase();
-  if (normalized.startsWith('comfyui')) return 'ComfyUI Studio';
-  if (normalized.startsWith('domon')) return 'DomonAI Workspace';
-  if (normalized.startsWith('store') || normalized.includes('app-store')) return 'AI App Store';
-  if (normalized.startsWith('dsh')) return 'DSH Workspace';
-  if (normalized.startsWith('vivari')) return 'Vivari Studio';
-  if (normalized.startsWith('gitcell')) return 'GitCell';
-  return clientId;
+  return formatConnectedClientName(clientId);
 }
 
 function formatScopes(rawScopes: string): string {
-  const trimmed = rawScopes.trim();
-  let tokens: string[] = [];
-  if (trimmed.startsWith('[')) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (Array.isArray(parsed)) {
-        tokens = parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
-      }
-    } catch {
-      tokens = [];
-    }
-  }
-  if (tokens.length === 0) {
-    tokens = trimmed
-      .split(/[\s,]+/)
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
-  }
-  if (tokens.length === 0) return rawScopes;
-  return tokens
-    .map((scope) => {
-      if (scope === 'app:identity' || scope === 'openid') return t('connections.scopeIdentity');
-      if (scope === 'profile') return t('connections.scopeProfile');
-      if (scope === 'email') return t('connections.scopeEmail');
-      return scope;
-    })
-    .join(' · ');
+  return formatConnectedScopes(rawScopes, {
+    identity: t('connections.scopeIdentity'),
+    profile: t('connections.scopeProfile'),
+    email: t('connections.scopeEmail'),
+  });
 }
 onUnmounted(() => {
   cancelled = true;
