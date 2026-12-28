@@ -46,7 +46,26 @@ const revokeError = ref('');
 const activePanel = ref<AccountPanel>('connections');
 const aiPolicy = ref<AiPolicySummary | null>(null);
 const brand = ref<AuthBrandConfig>(readInitialAuthBrand());
+const currentUserName = ref('');
+const currentUserEmail = ref('');
+const signedOutAll = ref(false);
 let cancelled = false;
+
+function formatSessionTimestamp(raw: string): string {
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) return raw;
+  try {
+    return new Intl.DateTimeFormat(authLocale.value === 'zh-CN' ? 'zh-CN' : 'en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(parsed));
+  } catch {
+    return raw.slice(0, 16).replace('T', ' ');
+  }
+}
 onUnmounted(() => {
   cancelled = true;
 });
@@ -155,6 +174,10 @@ async function load() {
       await router.replace({ path: '/', query: { redirect: currentTarget } });
       return;
     }
+    const rawName = Reflect.get(data.user, 'name');
+    const rawEmail = Reflect.get(data.user, 'email');
+    currentUserName.value = typeof rawName === 'string' ? rawName.trim() : '';
+    currentUserEmail.value = typeof rawEmail === 'string' ? rawEmail.trim() : '';
   } catch {
     if (cancelled) return;
     await router.replace({ path: '/', query: { redirect: currentTarget } });
@@ -226,6 +249,7 @@ async function signOutAllSessions() {
     );
     const revoked = parseRevokedCount(revokeRaw);
     activeSessions.value = [];
+    signedOutAll.value = true;
     revokeStatus.value =
       revoked === null
         ? t('connections.signedOutAllGeneric')
@@ -251,6 +275,15 @@ onMounted(() => {
   <main class="domon-auth-shell" :data-active-panel="activePanel">
     <section class="domon-auth-card">
       <h1>{{ t('connections.title') }}</h1>
+      <div v-if="currentUserEmail || currentUserName" class="domon-auth-account-card" data-testid="account-summary">
+        <span class="domon-auth-avatar" aria-hidden="true">
+          {{ (currentUserName || currentUserEmail).slice(0, 1).toUpperCase() }}
+        </span>
+        <div class="domon-auth-account-info">
+          <span v-if="currentUserName" class="domon-auth-account-name">{{ currentUserName }}</span>
+          <span v-if="currentUserEmail" class="domon-auth-account-email">{{ currentUserEmail }}</span>
+        </div>
+      </div>
       <p v-if="aiPolicy" class="domon-ai-policy" data-testid="ai-policy-notice">
         {{
           t('connections.aiPolicy', {
@@ -282,7 +315,7 @@ onMounted(() => {
             :data-current-session="session.current ? 'true' : 'false'"
           >
             <span>
-              {{ session.current ? t('connections.currentSession') : t('connections.activeSession') }} · {{ t('connections.createdAt', { date: session.createdAt }) }}
+              {{ session.current ? t('connections.currentSession') : t('connections.activeSession') }} · {{ t('connections.createdAt', { date: formatSessionTimestamp(session.createdAt) }) }}
             </span>
             <button
               type="button"
@@ -297,6 +330,7 @@ onMounted(() => {
       </section>
       <div class="domon-auth-actions">
         <button
+          v-if="!signedOutAll"
           type="button"
           :disabled="revokingAll || revokingSessionId !== null"
           data-testid="sign-out-all-sessions"
@@ -304,8 +338,16 @@ onMounted(() => {
         >
           {{ revokingAll ? t('connections.signingOut') : t('connections.signOutAll') }}
         </button>
+        <router-link
+          v-if="signedOutAll || (!sessionsLoading && activeSessions.length === 0)"
+          to="/"
+          class="domon-auth-submit"
+          data-testid="sign-in-again-link"
+        >
+          {{ t('connections.signInAgain') }}
+        </router-link>
         <p v-if="revokeStatus" role="status">{{ revokeStatus }}</p>
-        <p v-else-if="revokeError" role="alert">{{ revokeError }}</p>
+        <p v-else-if="revokeError" class="domon-auth-error" role="alert">{{ revokeError }}</p>
       </div>
       <nav class="domon-auth-legal" :aria-label="t('auth.legalNavLabel')">
         <a :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)">{{ t('auth.termsLink') }}</a>

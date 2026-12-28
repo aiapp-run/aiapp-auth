@@ -14,6 +14,7 @@
         --color-text: #1e293b;
         --color-muted: #64748b;
         --color-link: #2563eb;
+        --color-error: #b91c1c;
         --color-primary: #2563eb;
         --color-on-primary: #ffffff;
         --color-highlight: #eff6ff;
@@ -31,7 +32,8 @@
           --color-text: #e2e8f0;
           --color-muted: #94a3b8;
           --color-link: #60a5fa;
-          --color-primary: #3b82f6;
+          --color-error: #fca5a5;
+          --color-primary: #2563eb;
           --color-on-primary: #ffffff;
           --color-highlight: #1e293b;
           --color-on-highlight: #93c5fd;
@@ -48,7 +50,8 @@
         --color-text: #e2e8f0;
         --color-muted: #94a3b8;
         --color-link: #60a5fa;
-        --color-primary: #3b82f6;
+        --color-error: #fca5a5;
+        --color-primary: #2563eb;
         --color-on-primary: #ffffff;
         --color-highlight: #1e293b;
         --color-on-highlight: #93c5fd;
@@ -240,8 +243,47 @@
         font-weight: 600;
       }
       .domon-auth-error {
-        color: #b91c1c;
+        color: var(--color-error);
         font-size: 0.9rem;
+      }
+      .domon-auth-sessions ul,
+      .domon-auth-card ul {
+        list-style: none;
+        margin: 8px 0 0;
+        padding: 0;
+        display: grid;
+        gap: 8px;
+      }
+      .domon-auth-sessions li,
+      .domon-auth-card li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--color-divider);
+        background: var(--color-bg);
+        font-size: 0.86rem;
+      }
+      .domon-auth-sessions li button,
+      .domon-auth-card li button {
+        background: transparent;
+        color: var(--color-text);
+        border: 1px solid var(--color-control-border);
+        border-radius: 6px;
+        padding: 5px 10px;
+        font: inherit;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      a.domon-auth-submit {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        text-decoration: none;
+        color: var(--color-on-primary);
       }
       .domon-auth-hint {
         color: var(--color-muted);
