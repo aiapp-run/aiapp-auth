@@ -66,6 +66,47 @@ function formatSessionTimestamp(raw: string): string {
     return raw.slice(0, 16).replace('T', ' ');
   }
 }
+
+function formatClientName(clientId: string): string {
+  const normalized = clientId.trim().toLowerCase();
+  if (normalized.startsWith('comfyui')) return 'ComfyUI Studio';
+  if (normalized.startsWith('domon')) return 'DomonAI Workspace';
+  if (normalized.startsWith('store') || normalized.includes('app-store')) return 'AI App Store';
+  if (normalized.startsWith('dsh')) return 'DSH Workspace';
+  if (normalized.startsWith('vivari')) return 'Vivari Studio';
+  if (normalized.startsWith('gitcell')) return 'GitCell';
+  return clientId;
+}
+
+function formatScopes(rawScopes: string): string {
+  const trimmed = rawScopes.trim();
+  let tokens: string[] = [];
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        tokens = parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+      }
+    } catch {
+      tokens = [];
+    }
+  }
+  if (tokens.length === 0) {
+    tokens = trimmed
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
+  if (tokens.length === 0) return rawScopes;
+  return tokens
+    .map((scope) => {
+      if (scope === 'app:identity' || scope === 'openid') return t('connections.scopeIdentity');
+      if (scope === 'profile') return t('connections.scopeProfile');
+      if (scope === 'email') return t('connections.scopeEmail');
+      return scope;
+    })
+    .join(' · ');
+}
 onUnmounted(() => {
   cancelled = true;
 });
@@ -306,8 +347,12 @@ onMounted(() => {
       <p v-else-if="items.length === 0">{{ t('connections.emptyApps') }}</p>
       <ul v-else>
         <li v-for="item in items" :key="item.consentId">
-          <span>{{ item.clientId }} ({{ item.scopes }})</span>
-          <button type="button" @click="revoke(item.clientId, item.consentId)">{{ t('connections.revoke') }}</button>
+          <span>
+            <strong>{{ formatClientName(item.clientId) }}</strong>
+            <template v-if="formatClientName(item.clientId) !== item.clientId"> ({{ item.clientId }})</template>
+            · {{ formatScopes(item.scopes) }}
+          </span>
+          <button type="button" @click="revoke(item.clientId, item.consentId)">{{ t('connections.disconnectApp') }}</button>
         </li>
       </ul>
       <section class="domon-auth-sessions">
@@ -331,7 +376,13 @@ onMounted(() => {
               :data-testid="`revoke-session-${session.id}`"
               @click="revokeSession(session.id)"
             >
-              {{ revokingSessionId === session.id ? t('connections.revoking') : t('connections.revoke') }}
+              {{
+                revokingSessionId === session.id
+                  ? t('connections.revoking')
+                  : session.current
+                    ? t('connections.signOutThisDevice')
+                    : t('connections.revokeSession')
+              }}
             </button>
           </li>
         </ul>

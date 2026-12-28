@@ -391,7 +391,7 @@ function renderAuthLegalHtml(
         ? [
             {
               h2: '1. 服务范围与账号责任',
-              p: `${brandName} 提供统一身份认证、OAuth2/PKCE 应用授权与活跃会话管理。使用本认证服务即表示您已满 18 周岁（或在监护人同意下满 13 周岁），同意妥善保管登录凭证、不实施未授权访问或撞库攻击，并在授权第三方 AI 应用时核对所请求权限（如 app:identity）。`,
+              p: `${brandName} 提供统一身份认证、OAuth2/PKCE 应用授权与活跃会话管理。您须年满 13 周岁（或达到所在司法管辖区规定的更高最低使用年龄，并在适用法律要求时获得父母或法定监护人同意）方可使用本认证服务；本服务不面向 13 周岁以下儿童提供。使用本服务即表示您同意妥善保管登录凭证、不实施未授权访问或撞库攻击，并在授权第三方 AI 应用时核对所请求权限（如 app:identity）。`,
             },
             {
               h2: '2. 授权管理与安全终止',
@@ -405,7 +405,7 @@ function renderAuthLegalHtml(
         : [
             {
               h2: '1. Scope, Eligibility & Account Responsibilities',
-              p: `${brandName} provides unified authentication, OAuth2/PKCE app authorization, and active session management. By using this service, you confirm you are at least 18 years old (or 13+ with verifiable parental consent), agree to safeguard credentials against unauthorized access or abuse, and agree to review requested permission scopes (such as app:identity) before authorizing AI Apps.`,
+              p: `${brandName} provides unified authentication, OAuth2/PKCE app authorization, and active session management. You must be at least 13 years old (or the higher minimum age required in your jurisdiction, with parental or legal guardian consent where required by law) to use this service; this service is not directed to children under 13. By using this service, you agree to safeguard credentials against unauthorized access or abuse and to review requested permission scopes (such as app:identity) before authorizing AI Apps.`,
             },
             {
               h2: '2. Authorization Control & Security Enforcement',
