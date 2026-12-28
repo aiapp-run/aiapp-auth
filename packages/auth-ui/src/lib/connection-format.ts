@@ -1,14 +1,24 @@
 const MAX_SCOPES_INPUT_LEN = 4096;
+const MAX_CLIENT_NAME_LEN = 128;
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 
-export function formatConnectedClientName(clientId: string): string {
-  const normalized = clientId.trim().toLowerCase();
-  if (normalized.startsWith('comfyui')) return 'ComfyUI Studio';
-  if (normalized.startsWith('domon')) return 'DomonAI Workspace';
-  if (normalized.startsWith('store') || normalized.includes('app-store') || normalized.includes('app_store')) return 'AI App Store';
-  if (normalized.startsWith('dsh')) return 'DSH Workspace';
-  if (normalized.startsWith('vivari')) return 'Vivari Studio';
-  if (normalized.startsWith('gitcell')) return 'GitCell';
+/**
+ * Brand-neutral client display name resolver.
+ * Uses the registered OAuth client name returned by the auth server when valid;
+ * never guesses product brands from clientId prefixes.
+ */
+export function formatConnectedClientName(
+  clientId: string,
+  registeredName?: string | null,
+): string {
+  if (
+    typeof registeredName === 'string' &&
+    registeredName.length <= MAX_CLIENT_NAME_LEN &&
+    !CONTROL_CHAR_RE.test(registeredName)
+  ) {
+    const trimmed = registeredName.trim();
+    if (trimmed.length > 0) return trimmed;
+  }
   return clientId;
 }
 

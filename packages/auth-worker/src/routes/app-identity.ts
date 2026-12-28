@@ -5,6 +5,7 @@ import { getDb } from '../db/client';
 import {
   appAuthRevocations,
   appOauthAccessTokens,
+  appOauthClients,
   appOauthConsents,
   appOauthRefreshTokens,
 } from '../db/schema';
@@ -153,22 +154,28 @@ appIdentityRouter.get('/api/app-identity/authorizations', requireUser, async (c)
     .select({
       consentId: appOauthConsents.id,
       clientId: appOauthConsents.clientId,
+      clientName: appOauthClients.name,
       scopes: appOauthConsents.scopes,
       createdAt: appOauthConsents.createdAt,
       updatedAt: appOauthConsents.updatedAt,
     })
     .from(appOauthConsents)
+    .leftJoin(appOauthClients, eq(appOauthConsents.clientId, appOauthClients.clientId))
     .where(eq(appOauthConsents.userId, user.id))
     .orderBy(asc(appOauthConsents.id));
 
   const payload = {
-    authorizations: rows.map((r) => ({
-      consentId: r.consentId,
-      clientId: r.clientId,
-      scopes: r.scopes,
-      createdAt: r.createdAt.toISOString(),
-      updatedAt: r.updatedAt.toISOString(),
-    })),
+    authorizations: rows.map((r) => {
+      const trimmedName = typeof r.clientName === 'string' ? r.clientName.trim() : '';
+      return {
+        consentId: r.consentId,
+        clientId: r.clientId,
+        ...(trimmedName.length > 0 ? { clientName: trimmedName } : {}),
+        scopes: r.scopes,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+      };
+    }),
   };
 
   const etag = await computeWeakEtag(payload);

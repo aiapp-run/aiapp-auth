@@ -7,15 +7,16 @@ import {
 } from '../src/lib/connection-format.ts';
 
 describe('connection-format', () => {
-  it('maps known client IDs to human-readable product names and preserves unknown IDs', () => {
-    assert.equal(formatConnectedClientName('comfyui_domon-comfyui'), 'ComfyUI Studio');
-    assert.equal(formatConnectedClientName('domon-web'), 'DomonAI Workspace');
-    assert.equal(formatConnectedClientName('aiapp-store'), 'AI App Store');
-    assert.equal(formatConnectedClientName('aiapp_store'), 'AI App Store');
-    assert.equal(formatConnectedClientName('dsh-site'), 'DSH Workspace');
-    assert.equal(formatConnectedClientName('vivari-studio'), 'Vivari Studio');
-    assert.equal(formatConnectedClientName('gitcell-local'), 'GitCell');
-    assert.equal(formatConnectedClientName('custom-partner-app'), 'custom-partner-app');
+  it('uses registered client names when provided and stays brand-neutral without guessing from clientId prefixes', () => {
+    assert.equal(
+      formatConnectedClientName('comfyui_demo', 'Workflow Studio'),
+      'Workflow Studio',
+    );
+    assert.equal(formatConnectedClientName('storefront-demo'), 'storefront-demo');
+    assert.equal(formatConnectedClientName('domon-test'), 'domon-test');
+    assert.equal(formatConnectedClientName('dsh_example', '   '), 'dsh_example');
+    assert.equal(formatConnectedClientName('app-1', 'bad\u0000name'), 'app-1');
+    assert.equal(formatConnectedClientName('app-1', 'x'.repeat(200)), 'app-1');
   });
 
   it('parses JSON-array and space-delimited scope strings safely without JSON.parse', () => {

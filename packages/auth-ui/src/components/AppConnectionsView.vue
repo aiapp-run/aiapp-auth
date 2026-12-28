@@ -22,6 +22,7 @@ import { authLocale, t } from '../lib/i18n';
 interface AuthorizationItem {
   consentId: string;
   clientId: string;
+  clientName?: string;
   scopes: string;
   createdAt: string;
 }
@@ -68,8 +69,8 @@ function formatSessionTimestamp(raw: string): string {
   }
 }
 
-function formatClientName(clientId: string): string {
-  return formatConnectedClientName(clientId);
+function formatClientName(clientId: string, registeredName?: string): string {
+  return formatConnectedClientName(clientId, registeredName);
 }
 
 function formatScopes(rawScopes: string): string {
@@ -97,7 +98,19 @@ function parseAuthorizations(raw: unknown): AuthorizationItem[] {
   if (!isSafeObjectRecord(raw)) return [];
   const list = Reflect.get(raw, 'authorizations');
   if (!Array.isArray(list)) return [];
-  return list.filter(isAuthorizationItem);
+  const itemsOut: AuthorizationItem[] = [];
+  for (const entry of list) {
+    if (!isAuthorizationItem(entry)) continue;
+    const rawClientName = Reflect.get(entry, 'clientName');
+    itemsOut.push({
+      consentId: entry.consentId,
+      clientId: entry.clientId,
+      ...(typeof rawClientName === 'string' ? { clientName: rawClientName } : {}),
+      scopes: entry.scopes,
+      createdAt: entry.createdAt,
+    });
+  }
+  return itemsOut;
 }
 
 function isSessionItem(value: unknown): value is SessionItem {
@@ -320,8 +333,8 @@ onMounted(() => {
       <ul v-else>
         <li v-for="item in items" :key="item.consentId">
           <span>
-            <strong>{{ formatClientName(item.clientId) }}</strong>
-            <template v-if="formatClientName(item.clientId) !== item.clientId"> ({{ item.clientId }})</template>
+            <strong>{{ formatClientName(item.clientId, item.clientName) }}</strong>
+            <template v-if="formatClientName(item.clientId, item.clientName) !== item.clientId"> ({{ item.clientId }})</template>
             <template v-if="formatScopes(item.scopes)"> · {{ formatScopes(item.scopes) }}</template>
           </span>
           <button type="button" @click="revoke(item.clientId, item.consentId)">{{ t('connections.disconnectApp') }}</button>
