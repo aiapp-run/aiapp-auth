@@ -579,6 +579,7 @@ function renderAuthLegalHtml(
     const headers: Record<string, string> = {
       'content-type': 'image/svg+xml; charset=utf-8',
       'cache-control': 'public, max-age=86400',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
     };
     return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(svg, 200, headers);
   });
@@ -592,6 +593,7 @@ function renderAuthLegalHtml(
     const headers: Record<string, string> = {
       'content-type': 'image/svg+xml; charset=utf-8',
       'cache-control': 'public, max-age=3600',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
     };
     return c.req.method === 'HEAD' ? c.body(null, 200, headers) : c.body(svg, 200, headers);
   });
