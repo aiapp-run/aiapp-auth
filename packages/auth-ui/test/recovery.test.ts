@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   parseRecoveryArrival,
   requestPasswordReset,
   submitPasswordReset,
 } from '../src/lib/recovery.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
 
 test('parseRecoveryArrival handles valid reset tokens, verified mode, errors, and unsafe inputs', () => {
   assert.deepEqual(parseRecoveryArrival('?mode=reset&token=tok_abc-1.2'), {
@@ -120,4 +125,21 @@ test('submitPasswordReset validates token/password and sanitizes error responses
   );
   assert.equal(leakResult.ok, false);
   assert.equal(leakResult.message, 'Unable to reset password. The link may be invalid or expired.');
+});
+
+test('auth and recovery forms use novalidate with accessible inline errors and field focus on empty submit', () => {
+  const recoverySrc = readFileSync(resolve(HERE, '../src/components/RecoveryView.vue'), 'utf8');
+  assert.ok(recoverySrc.includes('novalidate @submit.prevent="handleRequestReset"'));
+  assert.ok(recoverySrc.includes('novalidate @submit.prevent="handleSubmitReset"'));
+  assert.ok(recoverySrc.includes("t('recovery.invalidEmail')"));
+  assert.ok(recoverySrc.includes('emailInput.value?.focus()'));
+
+  const authSrc = readFileSync(resolve(HERE, '../src/components/AuthView.vue'), 'utf8');
+  assert.ok(authSrc.includes('novalidate @submit.prevent="submit"'));
+  assert.ok(authSrc.includes("t('auth.invalidEmail')"));
+  assert.ok(authSrc.includes('emailInput.value?.focus()'));
+
+  const appAuthSrc = readFileSync(resolve(HERE, '../src/components/AppAuthorizationView.vue'), 'utf8');
+  assert.ok(appAuthSrc.includes('novalidate @submit.prevent="submitInlineAuth"'));
+  assert.ok(appAuthSrc.includes('emailInput.value?.focus()'));
 });

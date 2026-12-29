@@ -19,6 +19,9 @@ const email = ref('');
 const password = ref('');
 const name = ref('');
 const acceptedTerms = ref(false);
+const emailInput = ref<HTMLInputElement | null>(null);
+const passwordInput = ref<HTMLInputElement | null>(null);
+const termsInput = ref<HTMLInputElement | null>(null);
 
 function completeAuthenticatedNavigation(target: string): void {
   if (target === '/') {
@@ -73,8 +76,25 @@ onMounted(async () => {
 
 async function submit() {
   if (busy.value) return;
+  const trimmedEmail = email.value.trim();
+  if (trimmedEmail.length === 0 || trimmedEmail.length > 320 || !trimmedEmail.includes('@')) {
+    errorMessage.value = t('auth.invalidEmail');
+    emailInput.value?.focus();
+    return;
+  }
+  if (password.value.length === 0) {
+    errorMessage.value = t('auth.passwordRequired');
+    passwordInput.value?.focus();
+    return;
+  }
+  if (tab.value === 'register' && password.value.length < 8) {
+    errorMessage.value = t('auth.passwordTooShort');
+    passwordInput.value?.focus();
+    return;
+  }
   if (tab.value === 'register' && !acceptedTerms.value) {
     errorMessage.value = t('auth.acceptTerms');
+    termsInput.value?.focus();
     return;
   }
   busy.value = true;
@@ -140,7 +160,7 @@ async function submit() {
       </div>
 
       <p v-if="checkingSession" role="status">{{ t('auth.checkingSession') }}</p>
-      <form v-else class="domon-auth-form" @submit.prevent="submit">
+      <form v-else class="domon-auth-form" novalidate @submit.prevent="submit">
         <p v-if="errorMessage" class="domon-auth-error" role="alert">{{ errorMessage }}</p>
         <label v-if="tab === 'register'" class="domon-auth-field">
           <span>{{ t('auth.displayName') }}</span>
@@ -149,6 +169,7 @@ async function submit() {
         <label class="domon-auth-field">
           <span>{{ t('auth.email') }}</span>
           <input
+            ref="emailInput"
             v-model="email"
             type="email"
             required
@@ -159,6 +180,7 @@ async function submit() {
         <label class="domon-auth-field">
           <span>{{ t('auth.password') }}</span>
           <input
+            ref="passwordInput"
             v-model="password"
             type="password"
             required
@@ -169,7 +191,7 @@ async function submit() {
           <small v-if="tab === 'register'" class="domon-auth-hint">{{ t('auth.passwordHint') }}</small>
         </label>
         <label v-if="tab === 'register'" class="domon-auth-consent">
-          <input v-model="acceptedTerms" type="checkbox" required />
+          <input ref="termsInput" v-model="acceptedTerms" type="checkbox" required />
           <span>
             {{ t('auth.acceptTermsPrefix') }}<a
               :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)"

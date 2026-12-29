@@ -18,6 +18,9 @@ const invalidVerification = ref(false);
 const email = ref('');
 const newPassword = ref('');
 const confirmPassword = ref('');
+const emailInput = ref<HTMLInputElement | null>(null);
+const newPasswordInput = ref<HTMLInputElement | null>(null);
+const confirmPasswordInput = ref<HTMLInputElement | null>(null);
 const busy = ref(false);
 const errorMessage = ref('');
 const requestSent = ref(false);
@@ -61,13 +64,20 @@ onMounted(() => {
 
 async function handleRequestReset() {
   if (busy.value) return;
+  const trimmedEmail = email.value.trim();
+  if (trimmedEmail.length === 0 || trimmedEmail.length > 320 || !trimmedEmail.includes('@')) {
+    errorMessage.value = t('recovery.invalidEmail');
+    emailInput.value?.focus();
+    return;
+  }
   busy.value = true;
   errorMessage.value = '';
   try {
     const redirectTo = `${window.location.origin}/auth/recovery?mode=reset`;
-    const result = await requestPasswordReset(email.value, redirectTo);
+    const result = await requestPasswordReset(trimmedEmail, redirectTo);
     if (!result.ok) {
       errorMessage.value = result.message;
+      emailInput.value?.focus();
       return;
     }
     requestSent.value = true;
@@ -81,10 +91,12 @@ async function handleSubmitReset() {
   errorMessage.value = '';
   if (newPassword.value.length < 8) {
     errorMessage.value = t('recovery.passwordTooShort');
+    newPasswordInput.value?.focus();
     return;
   }
   if (newPassword.value !== confirmPassword.value) {
     errorMessage.value = t('recovery.passwordMismatch');
+    confirmPasswordInput.value?.focus();
     return;
   }
   const token = resetToken.value;
@@ -159,26 +171,30 @@ function switchToRequestMode() {
             <router-link to="/login">{{ t('recovery.backToSignIn') }}</router-link>
           </div>
         </template>
-        <form v-else class="domon-auth-form" @submit.prevent="handleSubmitReset">
+        <form v-else class="domon-auth-form" novalidate @submit.prevent="handleSubmitReset">
           <p v-if="errorMessage" class="domon-auth-error" role="alert">{{ errorMessage }}</p>
           <label class="domon-auth-field">
             <span>{{ t('recovery.newPassword') }}</span>
             <input
+              ref="newPasswordInput"
               v-model="newPassword"
               type="password"
               required
               minlength="8"
               autocomplete="new-password"
+              :aria-invalid="errorMessage !== '' ? true : undefined"
             />
           </label>
           <label class="domon-auth-field">
             <span>{{ t('recovery.confirmPassword') }}</span>
             <input
+              ref="confirmPasswordInput"
               v-model="confirmPassword"
               type="password"
               required
               minlength="8"
               autocomplete="new-password"
+              :aria-invalid="errorMessage !== '' ? true : undefined"
             />
           </label>
           <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">
@@ -196,15 +212,17 @@ function switchToRequestMode() {
             <router-link :to="localizedBrandLegalUrl('/login', authLocale)">{{ t('recovery.backToSignIn') }}</router-link>
           </div>
         </template>
-        <form v-else class="domon-auth-form" @submit.prevent="handleRequestReset">
+        <form v-else class="domon-auth-form" novalidate @submit.prevent="handleRequestReset">
           <p v-if="errorMessage" class="domon-auth-error" role="alert">{{ errorMessage }}</p>
           <label class="domon-auth-field">
             <span>{{ t('recovery.accountEmail') }}</span>
             <input
+              ref="emailInput"
               v-model="email"
               type="email"
               required
               autocomplete="email"
+              :aria-invalid="errorMessage !== '' ? true : undefined"
             />
           </label>
           <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">

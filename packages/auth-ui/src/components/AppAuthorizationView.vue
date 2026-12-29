@@ -29,6 +29,8 @@ const authTab = ref<'login' | 'register'>('login');
 const email = ref('');
 const password = ref('');
 const name = ref('');
+const emailInput = ref<HTMLInputElement | null>(null);
+const passwordInput = ref<HTMLInputElement | null>(null);
 const authErrorMessage = ref('');
 const oauthQuery = window.location.search.slice(1);
 const selectAccountPrompt = new URLSearchParams(oauthQuery).get('prompt') === 'select_account';
@@ -91,6 +93,22 @@ onMounted(async () => {
 
 async function submitInlineAuth() {
   if (busy.value || !context.value) return;
+  const trimmedEmail = email.value.trim();
+  if (trimmedEmail.length === 0 || trimmedEmail.length > 320 || !trimmedEmail.includes('@')) {
+    authErrorMessage.value = t('auth.invalidEmail');
+    emailInput.value?.focus();
+    return;
+  }
+  if (password.value.length === 0) {
+    authErrorMessage.value = t('auth.passwordRequired');
+    passwordInput.value?.focus();
+    return;
+  }
+  if (authTab.value === 'register' && password.value.length < 8) {
+    authErrorMessage.value = t('auth.passwordTooShort');
+    passwordInput.value?.focus();
+    return;
+  }
   busy.value = true;
   authErrorMessage.value = '';
   try {
@@ -247,7 +265,7 @@ async function decide(accept: boolean) {
                 {{ t('auth.registerTab') }}
               </button>
             </div>
-            <form class="domon-auth-form" @submit.prevent="submitInlineAuth">
+            <form class="domon-auth-form" novalidate @submit.prevent="submitInlineAuth">
               <p v-if="authErrorMessage" class="domon-auth-error" role="alert">{{ authErrorMessage }}</p>
               <label v-if="authTab === 'register'" class="domon-auth-field">
                 <span>{{ t('auth.displayName') }}</span>
@@ -256,6 +274,7 @@ async function decide(accept: boolean) {
               <label class="domon-auth-field">
                 <span>{{ t('auth.email') }}</span>
                 <input
+                  ref="emailInput"
                   v-model="email"
                   type="email"
                   required
@@ -266,6 +285,7 @@ async function decide(accept: boolean) {
               <label class="domon-auth-field">
                 <span>{{ t('auth.password') }}</span>
                 <input
+                  ref="passwordInput"
                   v-model="password"
                   type="password"
                   required
