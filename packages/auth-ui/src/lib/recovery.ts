@@ -4,6 +4,8 @@ import {
   readBoundedJsonResponse,
   sanitizeUiErrorMessage,
 } from './bounded-json.ts';
+import { isValidEmailAddress } from './form-validation.ts';
+import { AUTH_MESSAGES, type AuthMessageKey } from './i18n.ts';
 
 export type RecoveryMode = 'recover' | 'reset' | 'verified';
 
@@ -18,7 +20,7 @@ export interface RecoveryArrival {
 
 export type RecoveryActionResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly message: string };
+  | { readonly ok: false; readonly message: string; readonly errorKey?: AuthMessageKey };
 
 export function parseRecoveryArrival(search: string): RecoveryArrival {
   let params: URLSearchParams;
@@ -53,9 +55,10 @@ export function parseRecoveryArrival(search: string): RecoveryArrival {
 async function postRecoveryJson(
   url: string,
   payload: Record<string, string>,
-  fallbackError: string,
+  fallbackErrorKey: AuthMessageKey,
   fetchImpl: typeof fetch,
 ): Promise<RecoveryActionResult> {
+  const fallbackError = AUTH_MESSAGES.en[fallbackErrorKey];
   const signal = authUiTimeoutSignal();
   try {
     const res = await fetchImpl(url, {
@@ -69,7 +72,7 @@ async function postRecoveryJson(
 
     if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
       cancelResponseBody(res);
-      return { ok: false, message: fallbackError };
+      return { ok: false, message: fallbackError, errorKey: fallbackErrorKey };
     }
 
     if (!res.ok) {
@@ -84,16 +87,25 @@ async function postRecoveryJson(
       } else {
         cancelResponseBody(res);
       }
+      const safeMessage = sanitizeUiErrorMessage(body, '');
+      if (safeMessage !== '') {
+        return { ok: false, message: safeMessage };
+      }
       return {
         ok: false,
-        message: sanitizeUiErrorMessage(body, fallbackError),
+        message: fallbackError,
+        errorKey: fallbackErrorKey,
       };
     }
 
     cancelResponseBody(res);
     return { ok: true };
   } catch (err) {
-    return { ok: false, message: sanitizeUiErrorMessage(err, fallbackError) };
+    const safeMessage = sanitizeUiErrorMessage(err, '');
+    if (safeMessage !== '') {
+      return { ok: false, message: safeMessage };
+    }
+    return { ok: false, message: fallbackError, errorKey: fallbackErrorKey };
   }
 }
 
@@ -102,14 +114,18 @@ export async function requestPasswordReset(
   redirectTo: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<RecoveryActionResult> {
-  const trimmedEmail = email.trim();
-  if (trimmedEmail.length === 0 || trimmedEmail.length > 320 || !trimmedEmail.includes('@')) {
-    return { ok: false, message: 'Please enter a valid email address.' };
+  if (!isValidEmailAddress(email)) {
+    return {
+      ok: false,
+      message: AUTH_MESSAGES.en['recovery.invalidEmail'],
+      errorKey: 'recovery.invalidEmail',
+    };
   }
+  const trimmedEmail = email.trim();
   return postRecoveryJson(
     '/api/auth/request-password-reset',
     { email: trimmedEmail, redirectTo },
-    'Unable to send password reset email. Please try again later.',
+    'recovery.sendResetFailed',
     fetchImpl,
   );
 }
@@ -120,15 +136,23 @@ export async function submitPasswordReset(
   fetchImpl: typeof fetch = fetch,
 ): Promise<RecoveryActionResult> {
   if (!SAFE_RECOVERY_TOKEN_RE.test(token)) {
-    return { ok: false, message: 'This password reset link is invalid or has expired.' };
+    return {
+      ok: false,
+      message: AUTH_MESSAGES.en['recovery.invalidResetLink'],
+      errorKey: 'recovery.invalidResetLink',
+    };
   }
   if (newPassword.length < 8) {
-    return { ok: false, message: 'Password must be at least 8 characters.' };
+    return {
+      ok: false,
+      message: AUTH_MESSAGES.en['recovery.passwordTooShort'],
+      errorKey: 'recovery.passwordTooShort',
+    };
   }
   return postRecoveryJson(
     '/api/auth/reset-password',
     { token, newPassword },
-    'Unable to reset password. The link may be invalid or expired.',
+    'recovery.resetFailed',
     fetchImpl,
   );
 }

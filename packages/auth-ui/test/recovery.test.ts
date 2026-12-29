@@ -131,15 +131,16 @@ test('auth and recovery forms use novalidate with accessible inline errors and f
   const recoverySrc = readFileSync(resolve(HERE, '../src/components/RecoveryView.vue'), 'utf8');
   assert.ok(recoverySrc.includes('novalidate @submit.prevent="handleRequestReset"'));
   assert.ok(recoverySrc.includes('novalidate @submit.prevent="handleSubmitReset"'));
-  assert.ok(recoverySrc.includes("t('recovery.invalidEmail')"));
+  assert.ok(recoverySrc.includes('validateRecoveryEmailForm'));
   assert.ok(recoverySrc.includes('emailInput.value?.focus()'));
 
   const authSrc = readFileSync(resolve(HERE, '../src/components/AuthView.vue'), 'utf8');
   assert.ok(authSrc.includes('novalidate @submit.prevent="submit"'));
-  assert.ok(authSrc.includes("t('auth.invalidEmail')"));
+  assert.ok(authSrc.includes('validateAuthForm'));
   assert.ok(authSrc.includes('emailInput.value?.focus()'));
 
   const appAuthSrc = readFileSync(resolve(HERE, '../src/components/AppAuthorizationView.vue'), 'utf8');
   assert.ok(appAuthSrc.includes('novalidate @submit.prevent="submitInlineAuth"'));
+  assert.ok(appAuthSrc.includes('validateAuthForm'));
   assert.ok(appAuthSrc.includes('emailInput.value?.focus()'));
 });

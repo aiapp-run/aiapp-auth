@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { fetchAuthBrand, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
+import {
+  createFormErrorState,
+  validateRecoveryEmailForm,
+  validateRecoveryResetForm,
+  type RecoveryFormField,
+  type RecoveryResetField,
+} from '../lib/form-validation';
 import { authLocale, t } from '../lib/i18n';
 import {
   parseRecoveryArrival,
@@ -22,9 +29,18 @@ const emailInput = ref<HTMLInputElement | null>(null);
 const newPasswordInput = ref<HTMLInputElement | null>(null);
 const confirmPasswordInput = ref<HTMLInputElement | null>(null);
 const busy = ref(false);
-const errorMessage = ref('');
+const formError = createFormErrorState<RecoveryFormField>();
+const displayedError = formError.displayedError;
 const requestSent = ref(false);
 const resetDone = ref(false);
+
+function handleResetFieldInput(field: RecoveryResetField): void {
+  if (formError.errorKey.value === 'recovery.passwordMismatch') {
+    formError.clearError();
+    return;
+  }
+  formError.clearErrorForField(field);
+}
 
 watch(
   [brand, authLocale],
@@ -64,19 +80,27 @@ onMounted(() => {
 
 async function handleRequestReset() {
   if (busy.value) return;
-  const trimmedEmail = email.value.trim();
-  if (trimmedEmail.length === 0 || trimmedEmail.length > 320 || !trimmedEmail.includes('@')) {
-    errorMessage.value = t('recovery.invalidEmail');
+  const validation = validateRecoveryEmailForm({
+    email: email.value,
+    emailInput: emailInput.value,
+  });
+  if (validation !== null) {
+    formError.setValidationError(validation.errorKey, validation.field);
     emailInput.value?.focus();
     return;
   }
+  const trimmedEmail = email.value.trim();
   busy.value = true;
-  errorMessage.value = '';
+  formError.clearError();
   try {
     const redirectTo = `${window.location.origin}/auth/recovery?mode=reset`;
     const result = await requestPasswordReset(trimmedEmail, redirectTo);
     if (!result.ok) {
-      errorMessage.value = result.message;
+      if (result.errorKey) {
+        formError.setValidationError(result.errorKey, 'email');
+      } else {
+        formError.setServerError(result.message, 'recovery.sendResetFailed', 'email');
+      }
       emailInput.value?.focus();
       return;
     }
@@ -88,15 +112,18 @@ async function handleRequestReset() {
 
 async function handleSubmitReset() {
   if (busy.value) return;
-  errorMessage.value = '';
-  if (newPassword.value.length < 8) {
-    errorMessage.value = t('recovery.passwordTooShort');
-    newPasswordInput.value?.focus();
-    return;
-  }
-  if (newPassword.value !== confirmPassword.value) {
-    errorMessage.value = t('recovery.passwordMismatch');
-    confirmPasswordInput.value?.focus();
+  formError.clearError();
+  const validation = validateRecoveryResetForm({
+    newPassword: newPassword.value,
+    confirmPassword: confirmPassword.value,
+  });
+  if (validation !== null) {
+    formError.setValidationError(validation.errorKey, validation.field);
+    if (validation.field === 'newPassword') {
+      newPasswordInput.value?.focus();
+    } else {
+      confirmPasswordInput.value?.focus();
+    }
     return;
   }
   const token = resetToken.value;
@@ -108,7 +135,11 @@ async function handleSubmitReset() {
   try {
     const result = await submitPasswordReset(token, newPassword.value);
     if (!result.ok) {
-      errorMessage.value = result.message;
+      if (result.errorKey) {
+        formError.setValidationError(result.errorKey);
+      } else {
+        formError.setServerError(result.message, 'recovery.resetFailed');
+      }
       return;
     }
     resetToken.value = null;
@@ -124,7 +155,7 @@ function switchToRequestMode() {
   mode.value = 'recover';
   invalidToken.value = false;
   invalidVerification.value = false;
-  errorMessage.value = '';
+  formError.clearError();
   requestSent.value = false;
 }
 </script>
@@ -172,7 +203,7 @@ function switchToRequestMode() {
           </div>
         </template>
         <form v-else class="domon-auth-form" novalidate @submit.prevent="handleSubmitReset">
-          <p v-if="errorMessage" class="domon-auth-error" role="alert">{{ errorMessage }}</p>
+          <p v-if="displayedError" class="domon-auth-error" role="alert">{{ displayedError }}</p>
           <label class="domon-auth-field">
             <span>{{ t('recovery.newPassword') }}</span>
             <input
@@ -182,7 +213,8 @@ function switchToRequestMode() {
               required
               minlength="8"
               autocomplete="new-password"
-              :aria-invalid="errorMessage !== '' ? true : undefined"
+              :aria-invalid="formError.isFieldInvalid('newPassword')"
+              @input="handleResetFieldInput('newPassword')"
             />
           </label>
           <label class="domon-auth-field">
@@ -194,7 +226,8 @@ function switchToRequestMode() {
               required
               minlength="8"
               autocomplete="new-password"
-              :aria-invalid="errorMessage !== '' ? true : undefined"
+              :aria-invalid="formError.isFieldInvalid('confirmPassword')"
+              @input="handleResetFieldInput('confirmPassword')"
             />
           </label>
           <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">
@@ -213,7 +246,7 @@ function switchToRequestMode() {
           </div>
         </template>
         <form v-else class="domon-auth-form" novalidate @submit.prevent="handleRequestReset">
-          <p v-if="errorMessage" class="domon-auth-error" role="alert">{{ errorMessage }}</p>
+          <p v-if="displayedError" class="domon-auth-error" role="alert">{{ displayedError }}</p>
           <label class="domon-auth-field">
             <span>{{ t('recovery.accountEmail') }}</span>
             <input
@@ -222,7 +255,8 @@ function switchToRequestMode() {
               type="email"
               required
               autocomplete="email"
-              :aria-invalid="errorMessage !== '' ? true : undefined"
+              :aria-invalid="formError.isFieldInvalid('email')"
+              @input="formError.clearErrorForField('email')"
             />
           </label>
           <button type="submit" class="domon-auth-submit" :disabled="busy" :aria-busy="busy">

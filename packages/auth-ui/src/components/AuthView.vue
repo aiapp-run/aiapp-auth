@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getSession, signIn, signUp } from '../lib/auth-client';
 import { fetchAuthBrand, localizeAuthBrandSubtitle, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
-import { sanitizeUiErrorMessage } from '../lib/bounded-json';
+import { createFormErrorState, validateAuthForm, type AuthFormField } from '../lib/form-validation';
 import { authLocale, t } from '../lib/i18n';
 import { entryRedirectTarget, navigateToTarget, redirectFromLocation } from '../lib/redirect';
 
@@ -12,7 +12,8 @@ const router = useRouter();
 const tab = ref<'login' | 'register'>('login');
 const checkingSession = ref(true);
 const busy = ref(false);
-const errorMessage = ref('');
+const formError = createFormErrorState<AuthFormField>();
+const displayedError = formError.displayedError;
 const brand = ref<AuthBrandConfig>(readInitialAuthBrand());
 
 const email = ref('');
@@ -22,6 +23,23 @@ const acceptedTerms = ref(false);
 const emailInput = ref<HTMLInputElement | null>(null);
 const passwordInput = ref<HTMLInputElement | null>(null);
 const termsInput = ref<HTMLInputElement | null>(null);
+
+function switchTab(next: 'login' | 'register'): void {
+  tab.value = next;
+  formError.clearError();
+}
+
+function focusField(field: AuthFormField): void {
+  if (field === 'email') {
+    emailInput.value?.focus();
+    return;
+  }
+  if (field === 'password') {
+    passwordInput.value?.focus();
+    return;
+  }
+  termsInput.value?.focus();
+}
 
 function completeAuthenticatedNavigation(target: string): void {
   if (target === '/') {
@@ -36,7 +54,11 @@ function completeAuthenticatedNavigation(target: string): void {
 watch(
   () => route.query.tab,
   (value) => {
-    tab.value = value === 'register' ? 'register' : 'login';
+    const nextTab = value === 'register' ? 'register' : 'login';
+    if (tab.value !== nextTab) {
+      tab.value = nextTab;
+      formError.clearError();
+    }
   },
   { immediate: true },
 );
@@ -76,29 +98,21 @@ onMounted(async () => {
 
 async function submit() {
   if (busy.value) return;
-  const trimmedEmail = email.value.trim();
-  if (trimmedEmail.length === 0 || trimmedEmail.length > 320 || !trimmedEmail.includes('@')) {
-    errorMessage.value = t('auth.invalidEmail');
-    emailInput.value?.focus();
-    return;
-  }
-  if (password.value.length === 0) {
-    errorMessage.value = t('auth.passwordRequired');
-    passwordInput.value?.focus();
-    return;
-  }
-  if (tab.value === 'register' && password.value.length < 8) {
-    errorMessage.value = t('auth.passwordTooShort');
-    passwordInput.value?.focus();
-    return;
-  }
-  if (tab.value === 'register' && !acceptedTerms.value) {
-    errorMessage.value = t('auth.acceptTerms');
-    termsInput.value?.focus();
+  const validation = validateAuthForm({
+    email: email.value,
+    password: password.value,
+    mode: tab.value,
+    acceptedTerms: acceptedTerms.value,
+    requireTerms: true,
+    emailInput: emailInput.value,
+  });
+  if (validation !== null) {
+    formError.setValidationError(validation.errorKey, validation.field);
+    focusField(validation.field);
     return;
   }
   busy.value = true;
-  errorMessage.value = '';
+  formError.clearError();
   const target = entryRedirectTarget(route.query.redirect);
   try {
     if (tab.value === 'register') {
@@ -108,7 +122,7 @@ async function submit() {
         name: name.value.trim() || email.value.trim().split('@')[0] || 'User',
       });
       if (res.error) {
-        errorMessage.value = sanitizeUiErrorMessage(res.error, t('auth.registerFailed'));
+        formError.setServerError(res.error, 'auth.registerFailed');
         return;
       }
     } else {
@@ -117,13 +131,13 @@ async function submit() {
         password: password.value,
       });
       if (res.error) {
-        errorMessage.value = sanitizeUiErrorMessage(res.error, t('auth.signInFailed'));
+        formError.setServerError(res.error, 'auth.signInFailed');
         return;
       }
     }
     completeAuthenticatedNavigation(target);
   } catch {
-    errorMessage.value = t('auth.requestFailed');
+    formError.setValidationError('auth.requestFailed');
   } finally {
     busy.value = false;
   }
@@ -145,7 +159,7 @@ async function submit() {
           type="button"
           role="tab"
           :aria-selected="tab === 'login'"
-          @click="tab = 'login'; errorMessage = ''"
+          @click="switchTab('login')"
         >
           {{ t('auth.signInTab') }}
         </button>
@@ -153,7 +167,7 @@ async function submit() {
           type="button"
           role="tab"
           :aria-selected="tab === 'register'"
-          @click="tab = 'register'; errorMessage = ''"
+          @click="switchTab('register')"
         >
           {{ t('auth.registerTab') }}
         </button>
@@ -161,7 +175,7 @@ async function submit() {
 
       <p v-if="checkingSession" role="status">{{ t('auth.checkingSession') }}</p>
       <form v-else class="domon-auth-form" novalidate @submit.prevent="submit">
-        <p v-if="errorMessage" class="domon-auth-error" role="alert">{{ errorMessage }}</p>
+        <p v-if="displayedError" class="domon-auth-error" role="alert">{{ displayedError }}</p>
         <label v-if="tab === 'register'" class="domon-auth-field">
           <span>{{ t('auth.displayName') }}</span>
           <input v-model="name" type="text" autocomplete="name" maxlength="80" />
@@ -174,7 +188,8 @@ async function submit() {
             type="email"
             required
             autocomplete="email"
-            :aria-invalid="errorMessage !== '' ? true : undefined"
+            :aria-invalid="formError.isFieldInvalid('email')"
+            @input="formError.clearErrorForField('email')"
           />
         </label>
         <label class="domon-auth-field">
@@ -186,12 +201,20 @@ async function submit() {
             required
             :autocomplete="tab === 'register' ? 'new-password' : 'current-password'"
             minlength="8"
-            :aria-invalid="errorMessage !== '' ? true : undefined"
+            :aria-invalid="formError.isFieldInvalid('password')"
+            @input="formError.clearErrorForField('password')"
           />
           <small v-if="tab === 'register'" class="domon-auth-hint">{{ t('auth.passwordHint') }}</small>
         </label>
         <label v-if="tab === 'register'" class="domon-auth-consent">
-          <input ref="termsInput" v-model="acceptedTerms" type="checkbox" required />
+          <input
+            ref="termsInput"
+            v-model="acceptedTerms"
+            type="checkbox"
+            required
+            :aria-invalid="formError.isFieldInvalid('terms')"
+            @change="formError.clearErrorForField('terms')"
+          />
           <span>
             {{ t('auth.acceptTermsPrefix') }}<a
               :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)"

@@ -3,8 +3,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { getSession, signIn, signOut, signUp } from '../lib/auth-client';
 import { fetchAuthBrand, localizeAuthBrandSubtitle, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
-import { fetchBoundedJson, sanitizeUiErrorMessage } from '../lib/bounded-json';
+import { fetchBoundedJson } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
+import { createFormErrorState, validateAuthForm, type AuthFormField } from '../lib/form-validation';
 import { authLocale, t } from '../lib/i18n';
 import {
   appAuthorizationCallback,
@@ -31,9 +32,15 @@ const password = ref('');
 const name = ref('');
 const emailInput = ref<HTMLInputElement | null>(null);
 const passwordInput = ref<HTMLInputElement | null>(null);
-const authErrorMessage = ref('');
+const authError = createFormErrorState<AuthFormField>();
+const displayedError = authError.displayedError;
 const oauthQuery = window.location.search.slice(1);
 const selectAccountPrompt = new URLSearchParams(oauthQuery).get('prompt') === 'select_account';
+
+function switchAuthTab(next: 'login' | 'register'): void {
+  authTab.value = next;
+  authError.clearError();
+}
 
 const brandInitial = computed(() => brand.value.name.trim().slice(0, 1).toUpperCase() || 'A');
 const accountInitial = computed(
@@ -93,24 +100,24 @@ onMounted(async () => {
 
 async function submitInlineAuth() {
   if (busy.value || !context.value) return;
-  const trimmedEmail = email.value.trim();
-  if (trimmedEmail.length === 0 || trimmedEmail.length > 320 || !trimmedEmail.includes('@')) {
-    authErrorMessage.value = t('auth.invalidEmail');
-    emailInput.value?.focus();
-    return;
-  }
-  if (password.value.length === 0) {
-    authErrorMessage.value = t('auth.passwordRequired');
-    passwordInput.value?.focus();
-    return;
-  }
-  if (authTab.value === 'register' && password.value.length < 8) {
-    authErrorMessage.value = t('auth.passwordTooShort');
-    passwordInput.value?.focus();
+  const validation = validateAuthForm({
+    email: email.value,
+    password: password.value,
+    mode: authTab.value,
+    requireTerms: false,
+    emailInput: emailInput.value,
+  });
+  if (validation !== null) {
+    authError.setValidationError(validation.errorKey, validation.field);
+    if (validation.field === 'email') {
+      emailInput.value?.focus();
+    } else {
+      passwordInput.value?.focus();
+    }
     return;
   }
   busy.value = true;
-  authErrorMessage.value = '';
+  authError.clearError();
   try {
     if (authTab.value === 'register') {
       const res = await signUp.email({
@@ -119,7 +126,7 @@ async function submitInlineAuth() {
         name: name.value.trim() || email.value.trim().split('@')[0] || 'User',
       });
       if (res.error) {
-        authErrorMessage.value = sanitizeUiErrorMessage(res.error, t('auth.registerFailed'));
+        authError.setServerError(res.error, 'auth.registerFailed');
         return;
       }
     } else {
@@ -128,13 +135,13 @@ async function submitInlineAuth() {
         password: password.value,
       });
       if (res.error) {
-        authErrorMessage.value = sanitizeUiErrorMessage(res.error, t('auth.signInFailed'));
+        authError.setServerError(res.error, 'auth.signInFailed');
         return;
       }
     }
     navigateToTarget(context.value.authorizePath);
   } catch {
-    authErrorMessage.value = t('auth.requestFailed');
+    authError.setValidationError('auth.requestFailed');
   } finally {
     busy.value = false;
   }
@@ -143,7 +150,7 @@ async function submitInlineAuth() {
 async function switchAccount() {
   if (busy.value) return;
   busy.value = true;
-  authErrorMessage.value = '';
+  authError.clearError();
   try {
     await signOut();
   } catch {
@@ -252,7 +259,7 @@ async function decide(accept: boolean) {
                 type="button"
                 role="tab"
                 :aria-selected="authTab === 'login'"
-                @click="authTab = 'login'; authErrorMessage = ''"
+                @click="switchAuthTab('login')"
               >
                 {{ t('auth.signInTab') }}
               </button>
@@ -260,13 +267,13 @@ async function decide(accept: boolean) {
                 type="button"
                 role="tab"
                 :aria-selected="authTab === 'register'"
-                @click="authTab = 'register'; authErrorMessage = ''"
+                @click="switchAuthTab('register')"
               >
                 {{ t('auth.registerTab') }}
               </button>
             </div>
             <form class="domon-auth-form" novalidate @submit.prevent="submitInlineAuth">
-              <p v-if="authErrorMessage" class="domon-auth-error" role="alert">{{ authErrorMessage }}</p>
+              <p v-if="displayedError" class="domon-auth-error" role="alert">{{ displayedError }}</p>
               <label v-if="authTab === 'register'" class="domon-auth-field">
                 <span>{{ t('auth.displayName') }}</span>
                 <input v-model="name" type="text" autocomplete="name" maxlength="80" />
@@ -279,7 +286,8 @@ async function decide(accept: boolean) {
                   type="email"
                   required
                   autocomplete="email"
-                  :aria-invalid="authErrorMessage !== '' ? true : undefined"
+                  :aria-invalid="authError.isFieldInvalid('email')"
+                  @input="authError.clearErrorForField('email')"
                 />
               </label>
               <label class="domon-auth-field">
@@ -291,7 +299,8 @@ async function decide(accept: boolean) {
                   required
                   :autocomplete="authTab === 'register' ? 'new-password' : 'current-password'"
                   minlength="8"
-                  :aria-invalid="authErrorMessage !== '' ? true : undefined"
+                  :aria-invalid="authError.isFieldInvalid('password')"
+                  @input="authError.clearErrorForField('password')"
                 />
               </label>
               <button
