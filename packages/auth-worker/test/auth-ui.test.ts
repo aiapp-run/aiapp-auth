@@ -87,16 +87,16 @@ describe('domon-auth-worker built auth-ui serving', () => {
 
   it('redirects /account/recovery and /auth/account/recovery safely to /auth/recovery', async () => {
     const res = await SELF.fetch(
-      'https://domon.test/account/recovery?mode=reset&token=tok_1&evil=1',
+      'https://domon.test/account/recovery?mode=reset&token=tok_1&ctx=flow_ctx_123456&return_to=https://evil.test&evil=1',
       { redirect: 'manual' },
     );
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('/auth/recovery?mode=reset&token=tok_1');
+    expect(res.headers.get('location')).toBe('/auth/recovery?mode=reset&token=tok_1&ctx=flow_ctx_123456');
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
 
     const unsafeRes = await SELF.fetch(
-      'https://domon.test/auth/account/recovery?mode=evil&token=bad/token&error=expired',
+      'https://domon.test/auth/account/recovery?mode=evil&token=bad/token&ctx=bad/ctx&error=expired',
       { redirect: 'manual' },
     );
     expect(unsafeRes.status).toBe(302);

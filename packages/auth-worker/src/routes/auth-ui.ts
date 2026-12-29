@@ -70,6 +70,7 @@ const AUTH_UI_SPA_PATHS = new Set([
 ]);
 
 const SAFE_RECOVERY_PARAM_RE = /^[A-Za-z0-9._-]{1,256}$/;
+const SAFE_RECOVERY_CTX_RE = /^[A-Za-z0-9_-]{12,64}$/;
 const VALID_RECOVERY_MODES: ReadonlySet<string> = new Set(['recover', 'reset', 'verified']);
 
 function handleAccountRecoveryRedirect(c: Context<AuthRouteEnv>): Response {
@@ -86,6 +87,10 @@ function handleAccountRecoveryRedirect(c: Context<AuthRouteEnv>): Response {
   const errorValues = url.searchParams.getAll('error');
   if (errorValues.length === 1 && SAFE_RECOVERY_PARAM_RE.test(errorValues[0]!)) {
     preserved.set('error', errorValues[0]!);
+  }
+  const ctxValues = url.searchParams.getAll('ctx');
+  if (ctxValues.length === 1 && SAFE_RECOVERY_CTX_RE.test(ctxValues[0]!)) {
+    preserved.set('ctx', ctxValues[0]!);
   }
   const query = preserved.toString();
   c.header('Cache-Control', 'private, no-store');

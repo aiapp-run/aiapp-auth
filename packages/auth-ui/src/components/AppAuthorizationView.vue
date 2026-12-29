@@ -12,6 +12,11 @@ import {
   parseAppLoginContext,
   type AppLoginContext,
 } from '../lib/app-authorization';
+import {
+  buildRecoveryRouteWithContext,
+  clearRecoveryAppContext,
+  saveRecoveryAppContext,
+} from '../lib/recovery-context';
 import { navigateToTarget } from '../lib/redirect';
 import EmailPasswordAuthForm from './EmailPasswordAuthForm.vue';
 
@@ -19,6 +24,7 @@ const route = useRoute();
 const consent = computed(() => route.path === '/app-consent');
 const brand = ref<AuthBrandConfig>(readInitialAuthBrand());
 const context = ref<AppLoginContext | null>(null);
+const recoveryFlowId = ref<string | null>(null);
 const loading = ref(true);
 const busy = ref(false);
 const error = ref(false);
@@ -43,6 +49,9 @@ const appHostLabel = computed(() => {
     return context.value.appOrigin;
   }
 });
+const recoveryTarget = computed(() =>
+  buildRecoveryRouteWithContext(recoveryFlowId.value, authLocale.value),
+);
 
 watch(
   [brand, authLocale],
@@ -77,9 +86,14 @@ onMounted(async () => {
     account.value = visitor.value ? user?.email ?? '' : '';
     displayName.value = visitor.value ? user?.name ?? '' : '';
     if (!consent.value && visitor.value && !selectAccountPrompt) {
+      clearRecoveryAppContext();
       navigateToTarget(loaded.authorizePath);
       return;
     }
+    recoveryFlowId.value = saveRecoveryAppContext({
+      context: loaded,
+      oauthQuery,
+    });
   } catch {
     error.value = true;
   } finally {
@@ -89,6 +103,7 @@ onMounted(async () => {
 
 function handleInlineAuthenticated(): void {
   if (!context.value) return;
+  clearRecoveryAppContext();
   navigateToTarget(context.value.authorizePath);
 }
 
@@ -103,6 +118,12 @@ async function switchAccount() {
     visitor.value = null;
     account.value = '';
     displayName.value = '';
+    if (context.value && !recoveryFlowId.value) {
+      recoveryFlowId.value = saveRecoveryAppContext({
+        context: context.value,
+        oauthQuery,
+      });
+    }
     busy.value = false;
   }
 }
@@ -110,6 +131,7 @@ async function switchAccount() {
 async function decide(accept: boolean) {
   if (busy.value || !context.value || !visitor.value) return;
   if (!consent.value && accept) {
+    clearRecoveryAppContext();
     navigateToTarget(context.value.authorizePath);
     return;
   }
@@ -123,6 +145,7 @@ async function decide(accept: boolean) {
       body: JSON.stringify({ accept, oauth_query: oauthQuery }),
     });
     if (!isSafeObjectRecord(result)) throw new Error('Invalid response');
+    clearRecoveryAppContext();
     navigateAppAuthorization(appAuthorizationCallback(Reflect.get(result, 'url'), context.value));
   } catch {
     error.value = true;
@@ -209,7 +232,7 @@ async function decide(accept: boolean) {
               :brand="brand"
               :disabled="busy"
               submit-test-id="app-sign-in"
-              :recovery-to="localizedBrandLegalUrl('/recovery', authLocale)"
+              :recovery-to="recoveryTarget"
               @authenticated="handleInlineAuthenticated"
             />
           </template>
