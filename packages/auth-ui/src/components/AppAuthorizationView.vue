@@ -252,7 +252,7 @@ async function decide(accept: boolean) {
                 type="button"
                 role="tab"
                 :aria-selected="authTab === 'login'"
-                @click="authTab = 'login'"
+                @click="authTab = 'login'; authErrorMessage = ''"
               >
                 {{ t('auth.signInTab') }}
               </button>
@@ -260,7 +260,7 @@ async function decide(accept: boolean) {
                 type="button"
                 role="tab"
                 :aria-selected="authTab === 'register'"
-                @click="authTab = 'register'"
+                @click="authTab = 'register'; authErrorMessage = ''"
               >
                 {{ t('auth.registerTab') }}
               </button>

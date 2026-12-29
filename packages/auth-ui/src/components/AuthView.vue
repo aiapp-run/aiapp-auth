@@ -145,7 +145,7 @@ async function submit() {
           type="button"
           role="tab"
           :aria-selected="tab === 'login'"
-          @click="tab = 'login'"
+          @click="tab = 'login'; errorMessage = ''"
         >
           {{ t('auth.signInTab') }}
         </button>
@@ -153,7 +153,7 @@ async function submit() {
           type="button"
           role="tab"
           :aria-selected="tab === 'register'"
-          @click="tab = 'register'"
+          @click="tab = 'register'; errorMessage = ''"
         >
           {{ t('auth.registerTab') }}
         </button>
