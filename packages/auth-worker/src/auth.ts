@@ -13,7 +13,10 @@ import { appOAuthEnabled, appOAuthProvider } from './lib/oauth-provider';
 import { assertManagedAppOAuthRequest, synthesizeFirstPartyOAuthConsent } from './lib/managed-clients';
 import { resolveRecoveryEmailLocale, sendAuthRecoveryEmail } from './lib/recovery-email';
 import { isCrossSiteFetch, isLoopbackHostname } from './lib/request-guards';
+import { parseStrictAuthOrigin, resolveTrustedAuthOrigins } from './lib/trusted-origins';
 import { deleteUserEmbedTickets } from './lib/web-session';
+
+export { parseStrictAuthOrigin, resolveTrustedAuthOrigins };
 
 const PUBLIC_SUFFIX_DISALLOWED = new Set(['localhost', 'com', 'net', 'org', 'io', 'run', 'local']);
 
@@ -109,9 +112,12 @@ export function createAuth(
   );
 
   const cookieDomain = resolveDomonCookieDomain(env?.AUTH_COOKIE_DOMAIN);
+  const trustedOrigins = resolveTrustedAuthOrigins(baseURL, env?.AUTH_TRUSTED_ORIGINS);
+  const trustedOriginSet = new Set(trustedOrigins);
 
   return betterAuth({
     baseURL,
+    trustedOrigins: [...trustedOrigins],
     secret: env?.BETTER_AUTH_SECRET,
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -119,7 +125,7 @@ export function createAuth(
           const origin = ctx.headers?.get('origin');
           if (
             isCrossSiteFetch(ctx.headers?.get('sec-fetch-site')) ||
-            (origin && origin !== new URL(baseURL).origin)
+            (origin && !trustedOriginSet.has(origin))
           ) {
             throw new APIError('FORBIDDEN', { message: 'Invalid origin' });
           }

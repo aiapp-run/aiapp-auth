@@ -6,6 +6,7 @@ export interface DomonAuthBindings {
   ASSETS?: Fetcher;
   BETTER_AUTH_SECRET: string;
   PUBLIC_BASE_URL: string;
+  AUTH_TRUSTED_ORIGINS?: string;
   APP_SSO_ENABLED?: string;
   STORE_OAUTH_CLIENT_SOURCES?: string;
   STORE_OAUTH_CALLBACKS?: string;

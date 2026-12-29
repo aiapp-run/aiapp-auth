@@ -1,4 +1,5 @@
 import type { DomonAuthBindings } from '../env';
+import { parseStrictAuthOrigin } from './trusted-origins';
 
 export interface AuthWorkerBrandPayload {
   readonly name: string;
@@ -129,11 +130,34 @@ function parseForwardedLocalhostOrigin(headers?: Headers): string | null {
   return null;
 }
 
+function parseTrustedOriginAliases(rawTrustedOrigins?: string): ReadonlySet<string> {
+  const aliases = new Set<string>();
+  if (
+    typeof rawTrustedOrigins !== 'string' ||
+    rawTrustedOrigins.length === 0 ||
+    /[\u0000-\u001f\u007f]/.test(rawTrustedOrigins)
+  ) {
+    return aliases;
+  }
+  for (const part of rawTrustedOrigins.split(',')) {
+    if (aliases.size >= 16) break;
+    const parsed = parseStrictAuthOrigin(part);
+    if (parsed !== null) {
+      aliases.add(parsed);
+    }
+  }
+  return aliases;
+}
+
 export function resolveAuthCanonicalOrigin(
   reqUrl: URL,
   configuredBaseUrl?: string,
   headers?: Headers,
+  rawTrustedOrigins?: string,
 ): string {
+  const hasExplicitTrustedOrigins =
+    typeof rawTrustedOrigins === 'string' && rawTrustedOrigins.trim().length > 0;
+  const trustedAliasSet = parseTrustedOriginAliases(rawTrustedOrigins);
   const raw = typeof configuredBaseUrl === 'string' ? configuredBaseUrl.trim() : '';
   if (raw.length > 0 && !/[\u0000-\u001f\u007f]/.test(raw)) {
     try {
@@ -143,10 +167,19 @@ export function resolveAuthCanonicalOrigin(
         parsed.username === '' &&
         parsed.password === ''
       ) {
+        if (trustedAliasSet.has(reqUrl.origin)) {
+          return reqUrl.origin;
+        }
         if (!isLoopbackHostname(parsed.hostname)) {
           return parsed.origin;
         }
         const forwardedLocalhost = parseForwardedLocalhostOrigin(headers);
+        if (hasExplicitTrustedOrigins) {
+          if (forwardedLocalhost !== null && trustedAliasSet.has(forwardedLocalhost)) {
+            return forwardedLocalhost;
+          }
+          return parsed.origin;
+        }
         if (forwardedLocalhost !== null) {
           return forwardedLocalhost;
         }
@@ -159,6 +192,9 @@ export function resolveAuthCanonicalOrigin(
     } catch {
       // fall through to request origin
     }
+  }
+  if (trustedAliasSet.has(reqUrl.origin)) {
+    return reqUrl.origin;
   }
   if (isLoopbackHostname(reqUrl.hostname)) {
     const forwardedLocalhost = parseForwardedLocalhostOrigin(headers);

@@ -5,6 +5,7 @@ import {
   parseBoundedJson,
   readBoundedTextResponse,
 } from './request-guards';
+import { resolveTrustedAuthOrigins } from './trusted-origins';
 
 export const APP_IDENTITY_SCOPE = 'app:identity';
 const MAX_INTROSPECT_RESPONSE_BYTES = 64 * 1024;
@@ -99,22 +100,36 @@ export async function appOAuthAuthResponse(
 }
 
 export function appOAuthEnabled(
-  env: Pick<DomonAuthBindings, 'APP_SSO_ENABLED' | 'BETTER_AUTH_SECRET' | 'PUBLIC_BASE_URL'> | undefined,
+  env:
+    | Pick<
+        DomonAuthBindings,
+        'APP_SSO_ENABLED' | 'BETTER_AUTH_SECRET' | 'PUBLIC_BASE_URL' | 'AUTH_TRUSTED_ORIGINS'
+      >
+    | undefined,
   origin: string,
 ): boolean {
   if (
     env?.APP_SSO_ENABLED !== '1' ||
     !env.BETTER_AUTH_SECRET ||
-    env.PUBLIC_BASE_URL !== origin ||
+    !isAllowedHttpOriginOrCallbackUrl(env.PUBLIC_BASE_URL) ||
     !isAllowedHttpOriginOrCallbackUrl(origin)
   ) {
     return false;
   }
   try {
-    return new URL(origin).origin === origin;
+    if (new URL(env.PUBLIC_BASE_URL).origin !== env.PUBLIC_BASE_URL) {
+      return false;
+    }
+    if (new URL(origin).origin !== origin) {
+      return false;
+    }
   } catch {
     return false;
   }
+  if (env.PUBLIC_BASE_URL === origin) {
+    return true;
+  }
+  return resolveTrustedAuthOrigins(env.PUBLIC_BASE_URL, env.AUTH_TRUSTED_ORIGINS).includes(origin);
 }
 
 export function appOAuthProvider() {
