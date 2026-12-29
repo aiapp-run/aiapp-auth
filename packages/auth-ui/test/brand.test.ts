@@ -79,15 +79,19 @@ test('auth-ui index/dist and auth views include styled .domon-auth-legal footer 
   }
 
   const authViewSrc = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', 'AuthView.vue'), 'utf8');
-  assert.match(authViewSrc, /:autocomplete="tab === 'register' \? 'new-password' : 'current-password'"/);
-  assert.match(authViewSrc, /:to="localizedBrandLegalUrl\('\/recovery', authLocale\)"/);
+  assert.match(authViewSrc, /<EmailPasswordAuthForm/);
+  assert.match(authViewSrc, /:recovery-to="localizedBrandLegalUrl\('\/recovery', authLocale\)"/);
+  const sharedFormSrc = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', 'EmailPasswordAuthForm.vue'), 'utf8');
+  assert.match(sharedFormSrc, /:autocomplete="mode === 'register' \? 'new-password' : 'current-password'"/);
+  assert.match(sharedFormSrc, /signIn\.email/);
+  assert.match(sharedFormSrc, /signUp\.email/);
   const recoverySrc = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', 'RecoveryView.vue'), 'utf8');
   assert.match(recoverySrc, /:to="localizedBrandLegalUrl\('\/login', authLocale\)"/);
   const appAuthSrc = readFileSync(join(AUTH_UI_ROOT, 'src', 'components', 'AppAuthorizationView.vue'), 'utf8');
+  assert.match(appAuthSrc, /<EmailPasswordAuthForm/);
   assert.match(appAuthSrc, /:href="localizedBrandLegalUrl\('\/auth\/apps', authLocale\)"/);
   assert.match(appAuthSrc, /domon-auth-brand-row/);
   assert.match(appAuthSrc, /domon-auth-account-card/);
-  assert.match(appAuthSrc, /signIn\.email/);
   assert.match(appAuthSrc, /useAnotherAccount/);
   assert.match(indexHtml, /\.domon-auth-account-card\s*\{/);
   assert.match(distHtml, /\.domon-auth-account-card\s*\{/);

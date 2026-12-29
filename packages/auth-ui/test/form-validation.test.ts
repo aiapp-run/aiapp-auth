@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import {
   createFormErrorState,
   isValidEmailAddress,
+  MIN_PASSWORD_LENGTH,
+  REGISTRATION_POLICY,
   validateAuthForm,
   validateRecoveryEmailForm,
   validateRecoveryResetForm,
@@ -68,14 +70,20 @@ describe('auth-ui shared form validation', () => {
     );
   });
 
-  it('validates auth form fields in strict order: email -> password -> terms', () => {
+  it('validates auth form fields in strict order under unified registration policy: email -> password -> terms', () => {
+    assert.equal(MIN_PASSWORD_LENGTH, 8);
+    assert.deepEqual(REGISTRATION_POLICY, {
+      minPasswordLength: 8,
+      requireTermsConfirmation: true,
+    });
+
     // Regression: bad@ with empty password must fail email FIRST, not password
     assert.deepEqual(
       validateAuthForm({ email: 'bad@', password: '', mode: 'login' }),
       { field: 'email', errorKey: 'auth.invalidEmail' },
     );
     assert.deepEqual(
-      validateAuthForm({ email: 'bad@', password: '', mode: 'register', requireTerms: true, acceptedTerms: false }),
+      validateAuthForm({ email: 'bad@', password: '', mode: 'register', acceptedTerms: false }),
       { field: 'email', errorKey: 'auth.invalidEmail' },
     );
     assert.deepEqual(
@@ -89,36 +97,42 @@ describe('auth-ui shared form validation', () => {
 
     // Valid local email with empty password fails password
     assert.deepEqual(
-      validateAuthForm({ email: 'alice@domon.local', password: '', mode: 'login' }),
+      validateAuthForm({ email: 'alice@example.local', password: '', mode: 'login' }),
       { field: 'password', errorKey: 'auth.passwordRequired' },
     );
 
     // Register checks minimum password length before terms
     assert.deepEqual(
       validateAuthForm({
-        email: 'alice@domon.local',
+        email: 'alice@example.local',
         password: 'short',
         mode: 'register',
-        requireTerms: true,
         acceptedTerms: false,
       }),
       { field: 'password', errorKey: 'auth.passwordTooShort' },
     );
 
-    // Login allows legacy passwords (< 8 chars) to be verified server-side
+    // Login allows legacy passwords (< 8 chars) to be verified server-side and never requires terms checkbox
     assert.equal(
-      validateAuthForm({ email: 'alice@domon.local', password: 'short', mode: 'login' }),
+      validateAuthForm({ email: 'alice@example.local', password: 'short', mode: 'login' }),
       null,
     );
 
-    // Register with requireTerms checks terms checkbox last
+    // Unified registration policy ALWAYS enforces terms confirmation when acceptedTerms is omitted or false
     assert.deepEqual(
       validateAuthForm({
         email: 'user+1@example.com',
         password: 'Password123!',
         mode: 'register',
-        requireTerms: true,
         acceptedTerms: false,
+      }),
+      { field: 'terms', errorKey: 'auth.acceptTerms' },
+    );
+    assert.deepEqual(
+      validateAuthForm({
+        email: 'user+1@example.com',
+        password: 'Password123!',
+        mode: 'register',
       }),
       { field: 'terms', errorKey: 'auth.acceptTerms' },
     );
@@ -128,19 +142,7 @@ describe('auth-ui shared form validation', () => {
         email: 'user+1@example.com',
         password: 'Password123!',
         mode: 'register',
-        requireTerms: true,
         acceptedTerms: true,
-      }),
-      null,
-    );
-
-    // Inline app-auth register (no terms checkbox) passes once email + password are valid
-    assert.equal(
-      validateAuthForm({
-        email: 'alice@domon.local',
-        password: 'Password123!',
-        mode: 'register',
-        requireTerms: false,
       }),
       null,
     );
@@ -222,6 +224,26 @@ describe('auth-ui shared form validation', () => {
       assert.equal(authError.displayedError.value, 'Invalid email or password');
       authError.clearError();
       assert.equal(authError.displayedError.value, '');
+
+      // Terms and short-password registration errors re-translate immediately on locale switch
+      authError.setValidationError('auth.acceptTerms', 'terms');
+      assert.equal(authError.isFieldInvalid('terms'), true);
+      assert.equal(authError.displayedError.value, AUTH_MESSAGES.en['auth.acceptTerms']);
+      setAuthLocale('zh-CN');
+      assert.equal(authError.displayedError.value, AUTH_MESSAGES['zh-CN']['auth.acceptTerms']);
+      authError.clearErrorForField('email');
+      assert.equal(authError.errorKey.value, 'auth.acceptTerms');
+      authError.clearErrorForField('terms');
+      assert.equal(authError.displayedError.value, '');
+      assert.equal(authError.invalidField.value, null);
+
+      authError.setValidationError('auth.passwordTooShort', 'password');
+      assert.equal(authError.isFieldInvalid('password'), true);
+      assert.equal(authError.displayedError.value, AUTH_MESSAGES['zh-CN']['auth.passwordTooShort']);
+      setAuthLocale('en');
+      assert.equal(authError.displayedError.value, AUTH_MESSAGES.en['auth.passwordTooShort']);
+      authError.clearError();
+      assert.equal(authError.displayedError.value, '');
     } finally {
       setAuthLocale(previousLocale);
     }
@@ -271,15 +293,15 @@ describe('auth-ui shared form validation', () => {
     assert.equal(resetFallback.message, AUTH_MESSAGES.en['recovery.resetFailed']);
   });
 
-  it('wires shared validation, reactive error display, per-field aria-invalid, and field focus across all 3 auth views', () => {
+  it('wires unified EmailPasswordAuthForm across standalone and app-authorization flows with reactive errors and field focus', () => {
+    const sharedFormSrc = readFileSync(resolve(HERE, '../src/components/EmailPasswordAuthForm.vue'), 'utf8');
     const authSrc = readFileSync(resolve(HERE, '../src/components/AuthView.vue'), 'utf8');
     const recoverySrc = readFileSync(resolve(HERE, '../src/components/RecoveryView.vue'), 'utf8');
     const appAuthSrc = readFileSync(resolve(HERE, '../src/components/AppAuthorizationView.vue'), 'utf8');
 
     for (const [name, src] of [
-      ['AuthView.vue', authSrc],
+      ['EmailPasswordAuthForm.vue', sharedFormSrc],
       ['RecoveryView.vue', recoverySrc],
-      ['AppAuthorizationView.vue', appAuthSrc],
     ] as const) {
       assert.equal(src.includes("includes('@')"), false, `${name} must not use weak includes('@')`);
       assert.ok(src.includes('../lib/form-validation'), `${name} must use shared form-validation helper`);
@@ -288,13 +310,37 @@ describe('auth-ui shared form validation', () => {
       assert.ok(src.includes('displayedError'), `${name} must render reactive displayedError`);
     }
 
-    assert.ok(authSrc.includes('validateAuthForm'));
-    assert.ok(authSrc.includes('emailInput.value?.focus()'));
-    assert.ok(authSrc.includes('passwordInput.value?.focus()'));
-    assert.ok(authSrc.includes('termsInput.value?.focus()'));
-    assert.ok(authSrc.includes("isFieldInvalid('email')"));
-    assert.ok(authSrc.includes("isFieldInvalid('password')"));
-    assert.ok(authSrc.includes("isFieldInvalid('terms')"));
+    // Both AuthView and AppAuthorizationView must delegate to the single shared form
+    // rather than duplicating or diverging registration rules.
+    for (const [name, src] of [
+      ['AuthView.vue', authSrc],
+      ['AppAuthorizationView.vue', appAuthSrc],
+    ] as const) {
+      assert.ok(src.includes("import EmailPasswordAuthForm from './EmailPasswordAuthForm.vue'"), `${name} must import shared form`);
+      assert.ok(src.includes('<EmailPasswordAuthForm'), `${name} must render shared form`);
+      assert.equal(src.includes('requireTerms'), false, `${name} must not override unified terms policy`);
+      assert.equal(src.includes('signUp.email'), false, `${name} must not duplicate signUp form logic`);
+    }
+
+    // Shared form enforces unified password hint, terms/privacy confirmation, and field focus
+    assert.ok(sharedFormSrc.includes('validateAuthForm'));
+    assert.ok(sharedFormSrc.includes('MIN_PASSWORD_LENGTH'));
+    assert.ok(sharedFormSrc.includes("t('auth.passwordHint')"));
+    assert.ok(sharedFormSrc.includes('class="domon-auth-consent"'));
+    assert.ok(sharedFormSrc.includes("t('auth.acceptTermsPrefix')"));
+    assert.ok(sharedFormSrc.includes("t('auth.privacyPolicyLink')"));
+    assert.ok(sharedFormSrc.includes('emailInput.value?.focus()'));
+    assert.ok(sharedFormSrc.includes('passwordInput.value?.focus()'));
+    assert.ok(sharedFormSrc.includes('termsInput.value?.focus()'));
+    assert.ok(sharedFormSrc.includes("isFieldInvalid('email')"));
+    assert.ok(sharedFormSrc.includes("isFieldInvalid('password')"));
+    assert.ok(sharedFormSrc.includes("isFieldInvalid('terms')"));
+
+    // OAuth app authorization consent remains cleanly separated from account registration terms
+    assert.ok(appAuthSrc.includes("t('appAuth.scopeNotice')"));
+    assert.ok(appAuthSrc.includes('data-testid="approve"'));
+    assert.ok(appAuthSrc.includes('data-testid="deny"'));
+    assert.equal(appAuthSrc.includes('domon-auth-consent'), false);
 
     assert.ok(recoverySrc.includes('validateRecoveryEmailForm'));
     assert.ok(recoverySrc.includes('validateRecoveryResetForm'));
@@ -304,11 +350,5 @@ describe('auth-ui shared form validation', () => {
     assert.ok(recoverySrc.includes("isFieldInvalid('email')"));
     assert.ok(recoverySrc.includes("isFieldInvalid('newPassword')"));
     assert.ok(recoverySrc.includes("isFieldInvalid('confirmPassword')"));
-
-    assert.ok(appAuthSrc.includes('validateAuthForm'));
-    assert.ok(appAuthSrc.includes('emailInput.value?.focus()'));
-    assert.ok(appAuthSrc.includes('passwordInput.value?.focus()'));
-    assert.ok(appAuthSrc.includes("isFieldInvalid('email')"));
-    assert.ok(appAuthSrc.includes("isFieldInvalid('password')"));
   });
 });

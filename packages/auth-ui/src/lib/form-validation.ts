@@ -9,6 +9,13 @@ import { t, type AuthMessageKey } from './i18n.ts';
 const STRICT_EMAIL_RE =
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])$/;
 
+export const MIN_PASSWORD_LENGTH = 8;
+
+export const REGISTRATION_POLICY = {
+  minPasswordLength: MIN_PASSWORD_LENGTH,
+  requireTermsConfirmation: true,
+} as const;
+
 export interface ValidityCheckable {
   checkValidity(): boolean;
 }
@@ -28,7 +35,6 @@ export interface AuthFormValidationInput {
   readonly password: string;
   readonly mode: 'login' | 'register';
   readonly acceptedTerms?: boolean;
-  readonly requireTerms?: boolean;
   readonly emailInput?: ValidityCheckable | null;
 }
 
@@ -56,10 +62,14 @@ export function validateAuthForm(
   if (input.password.length === 0) {
     return { field: 'password', errorKey: 'auth.passwordRequired' };
   }
-  if (input.mode === 'register' && input.password.length < 8) {
+  if (input.mode === 'register' && input.password.length < REGISTRATION_POLICY.minPasswordLength) {
     return { field: 'password', errorKey: 'auth.passwordTooShort' };
   }
-  if (input.mode === 'register' && input.requireTerms === true && input.acceptedTerms !== true) {
+  if (
+    input.mode === 'register' &&
+    REGISTRATION_POLICY.requireTermsConfirmation &&
+    input.acceptedTerms !== true
+  ) {
     return { field: 'terms', errorKey: 'auth.acceptTerms' };
   }
   return null;
@@ -79,7 +89,7 @@ export function validateRecoveryResetForm(input: {
   readonly newPassword: string;
   readonly confirmPassword: string;
 }): ValidationFailure<RecoveryResetField> | null {
-  if (input.newPassword.length < 8) {
+  if (input.newPassword.length < MIN_PASSWORD_LENGTH) {
     return { field: 'newPassword', errorKey: 'recovery.passwordTooShort' };
   }
   if (input.newPassword !== input.confirmPassword) {

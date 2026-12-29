@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { getSession, signIn, signOut, signUp } from '../lib/auth-client';
+import { getSession, signOut } from '../lib/auth-client';
 import { fetchAuthBrand, localizeAuthBrandSubtitle, localizedBrandLegalUrl, readInitialAuthBrand, type AuthBrandConfig } from '../lib/brand';
 import { fetchBoundedJson } from '../lib/bounded-json';
 import { isSafeObjectRecord } from '../lib/boundary-safety';
-import { createFormErrorState, validateAuthForm, type AuthFormField } from '../lib/form-validation';
 import { authLocale, t } from '../lib/i18n';
 import {
   appAuthorizationCallback,
@@ -14,6 +13,7 @@ import {
   type AppLoginContext,
 } from '../lib/app-authorization';
 import { navigateToTarget } from '../lib/redirect';
+import EmailPasswordAuthForm from './EmailPasswordAuthForm.vue';
 
 const route = useRoute();
 const consent = computed(() => route.path === '/app-consent');
@@ -27,20 +27,9 @@ const visitor = ref<string | null>(null);
 const account = ref('');
 const displayName = ref('');
 const authTab = ref<'login' | 'register'>('login');
-const email = ref('');
-const password = ref('');
-const name = ref('');
-const emailInput = ref<HTMLInputElement | null>(null);
-const passwordInput = ref<HTMLInputElement | null>(null);
-const authError = createFormErrorState<AuthFormField>();
-const displayedError = authError.displayedError;
+const authFormRef = ref<InstanceType<typeof EmailPasswordAuthForm> | null>(null);
 const oauthQuery = window.location.search.slice(1);
 const selectAccountPrompt = new URLSearchParams(oauthQuery).get('prompt') === 'select_account';
-
-function switchAuthTab(next: 'login' | 'register'): void {
-  authTab.value = next;
-  authError.clearError();
-}
 
 const brandInitial = computed(() => brand.value.name.trim().slice(0, 1).toUpperCase() || 'A');
 const accountInitial = computed(
@@ -98,59 +87,15 @@ onMounted(async () => {
   }
 });
 
-async function submitInlineAuth() {
-  if (busy.value || !context.value) return;
-  const validation = validateAuthForm({
-    email: email.value,
-    password: password.value,
-    mode: authTab.value,
-    requireTerms: false,
-    emailInput: emailInput.value,
-  });
-  if (validation !== null) {
-    authError.setValidationError(validation.errorKey, validation.field);
-    if (validation.field === 'email') {
-      emailInput.value?.focus();
-    } else {
-      passwordInput.value?.focus();
-    }
-    return;
-  }
-  busy.value = true;
-  authError.clearError();
-  try {
-    if (authTab.value === 'register') {
-      const res = await signUp.email({
-        email: email.value.trim(),
-        password: password.value,
-        name: name.value.trim() || email.value.trim().split('@')[0] || 'User',
-      });
-      if (res.error) {
-        authError.setServerError(res.error, 'auth.registerFailed');
-        return;
-      }
-    } else {
-      const res = await signIn.email({
-        email: email.value.trim(),
-        password: password.value,
-      });
-      if (res.error) {
-        authError.setServerError(res.error, 'auth.signInFailed');
-        return;
-      }
-    }
-    navigateToTarget(context.value.authorizePath);
-  } catch {
-    authError.setValidationError('auth.requestFailed');
-  } finally {
-    busy.value = false;
-  }
+function handleInlineAuthenticated(): void {
+  if (!context.value) return;
+  navigateToTarget(context.value.authorizePath);
 }
 
 async function switchAccount() {
   if (busy.value) return;
   busy.value = true;
-  authError.clearError();
+  authFormRef.value?.clearError();
   try {
     await signOut();
   } catch {
@@ -252,70 +197,21 @@ async function decide(accept: boolean) {
 
           <template v-else-if="!visitor">
             <p class="domon-auth-subtitle">
-              {{ t('appAuth.signInSubtitle', { brand: brand.name, app: appHostLabel }) }}
+              {{
+                authTab === 'register'
+                  ? t('appAuth.registerSubtitle', { brand: brand.name, app: appHostLabel })
+                  : t('appAuth.signInSubtitle', { brand: brand.name, app: appHostLabel })
+              }}
             </p>
-            <div class="domon-auth-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                :aria-selected="authTab === 'login'"
-                @click="switchAuthTab('login')"
-              >
-                {{ t('auth.signInTab') }}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                :aria-selected="authTab === 'register'"
-                @click="switchAuthTab('register')"
-              >
-                {{ t('auth.registerTab') }}
-              </button>
-            </div>
-            <form class="domon-auth-form" novalidate @submit.prevent="submitInlineAuth">
-              <p v-if="displayedError" class="domon-auth-error" role="alert">{{ displayedError }}</p>
-              <label v-if="authTab === 'register'" class="domon-auth-field">
-                <span>{{ t('auth.displayName') }}</span>
-                <input v-model="name" type="text" autocomplete="name" maxlength="80" />
-              </label>
-              <label class="domon-auth-field">
-                <span>{{ t('auth.email') }}</span>
-                <input
-                  ref="emailInput"
-                  v-model="email"
-                  type="email"
-                  required
-                  autocomplete="email"
-                  :aria-invalid="authError.isFieldInvalid('email')"
-                  @input="authError.clearErrorForField('email')"
-                />
-              </label>
-              <label class="domon-auth-field">
-                <span>{{ t('auth.password') }}</span>
-                <input
-                  ref="passwordInput"
-                  v-model="password"
-                  type="password"
-                  required
-                  :autocomplete="authTab === 'register' ? 'new-password' : 'current-password'"
-                  minlength="8"
-                  :aria-invalid="authError.isFieldInvalid('password')"
-                  @input="authError.clearErrorForField('password')"
-                />
-              </label>
-              <button
-                type="submit"
-                class="domon-auth-submit"
-                :disabled="busy"
-                :aria-busy="busy"
-                data-testid="app-sign-in"
-              >
-                {{ authTab === 'register' ? t('auth.createAccount') : t('auth.signInButton') }}
-              </button>
-              <div v-if="authTab === 'login'" class="domon-auth-actions">
-                <router-link :to="localizedBrandLegalUrl('/recovery', authLocale)">{{ t('auth.forgotPassword') }}</router-link>
-              </div>
-            </form>
+            <EmailPasswordAuthForm
+              ref="authFormRef"
+              v-model:mode="authTab"
+              :brand="brand"
+              :disabled="busy"
+              submit-test-id="app-sign-in"
+              :recovery-to="localizedBrandLegalUrl('/recovery', authLocale)"
+              @authenticated="handleInlineAuthenticated"
+            />
           </template>
         </template>
       </template>

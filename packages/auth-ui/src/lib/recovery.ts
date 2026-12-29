@@ -4,7 +4,7 @@ import {
   readBoundedJsonResponse,
   sanitizeUiErrorMessage,
 } from './bounded-json.ts';
-import { isValidEmailAddress } from './form-validation.ts';
+import { isValidEmailAddress, MIN_PASSWORD_LENGTH } from './form-validation.ts';
 import { AUTH_MESSAGES, type AuthMessageKey } from './i18n.ts';
 
 export type RecoveryMode = 'recover' | 'reset' | 'verified';
@@ -142,7 +142,7 @@ export async function submitPasswordReset(
       errorKey: 'recovery.invalidResetLink',
     };
   }
-  if (newPassword.length < 8) {
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
     return {
       ok: false,
       message: AUTH_MESSAGES.en['recovery.passwordTooShort'],

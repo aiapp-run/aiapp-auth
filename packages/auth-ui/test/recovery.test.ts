@@ -134,13 +134,16 @@ test('auth and recovery forms use novalidate with accessible inline errors and f
   assert.ok(recoverySrc.includes('validateRecoveryEmailForm'));
   assert.ok(recoverySrc.includes('emailInput.value?.focus()'));
 
+  const sharedFormSrc = readFileSync(resolve(HERE, '../src/components/EmailPasswordAuthForm.vue'), 'utf8');
+  assert.ok(sharedFormSrc.includes('novalidate @submit.prevent="submit"'));
+  assert.ok(sharedFormSrc.includes('validateAuthForm'));
+  assert.ok(sharedFormSrc.includes('emailInput.value?.focus()'));
+  assert.ok(sharedFormSrc.includes('passwordInput.value?.focus()'));
+  assert.ok(sharedFormSrc.includes('termsInput.value?.focus()'));
+
   const authSrc = readFileSync(resolve(HERE, '../src/components/AuthView.vue'), 'utf8');
-  assert.ok(authSrc.includes('novalidate @submit.prevent="submit"'));
-  assert.ok(authSrc.includes('validateAuthForm'));
-  assert.ok(authSrc.includes('emailInput.value?.focus()'));
+  assert.ok(authSrc.includes('EmailPasswordAuthForm'));
 
   const appAuthSrc = readFileSync(resolve(HERE, '../src/components/AppAuthorizationView.vue'), 'utf8');
-  assert.ok(appAuthSrc.includes('novalidate @submit.prevent="submitInlineAuth"'));
-  assert.ok(appAuthSrc.includes('validateAuthForm'));
-  assert.ok(appAuthSrc.includes('emailInput.value?.focus()'));
+  assert.ok(appAuthSrc.includes('EmailPasswordAuthForm'));
 });
