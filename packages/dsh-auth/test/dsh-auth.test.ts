@@ -163,6 +163,79 @@ test('@aiapp-run/dsh-auth apply() provides aiappAuth service and registers statu
   dispose();
 });
 
+test('@aiapp-run/dsh-auth buildLoginHref preserves embedded store panel context across SSO redirect', () => {
+  const testDir = dirname(fileURLToPath(import.meta.url));
+  const clientCode = readFileSync(join(testDir, '..', 'lib', 'client.js'), 'utf8');
+  let loadedExports: { buildLoginHref?: (loginUrl: string) => string } = {};
+  const fakeLoaderWindow: {
+    location: { pathname: string; search: string };
+    __ModuleLoader__: {
+      load(spec: { id: string; factory: (req: (id: string) => unknown) => Record<string, unknown> }): void;
+    };
+  } = {
+    location: { pathname: '/', search: '?lang=en' },
+    __ModuleLoader__: {
+      load(spec) {
+        loadedExports = spec.factory((id) => {
+          if (id === 'react') {
+            return { createElement: () => ({}), useState: () => [{}, () => {}], useEffect: () => {} };
+          }
+          throw new Error(`Unexpected require(${id})`);
+        }) as typeof loadedExports;
+      },
+    },
+  };
+  const runBundle = new Function('window', clientCode) as (w: typeof fakeLoaderWindow) => void;
+  runBundle(fakeLoaderWindow);
+  assert.equal(typeof loadedExports.buildLoginHref, 'function');
+
+  const prevDocument = globalThis.document;
+  try {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        documentElement: { lang: 'en' },
+        querySelector: (selector: string) => (selector === '[data-store-panel]' ? {} : null),
+      },
+    });
+    const storeHref = loadedExports.buildLoginHref!('/auth/login');
+    const parsedStore = new URL(storeHref, 'https://dsh.example');
+    assert.equal(parsedStore.pathname, '/auth/login');
+    assert.equal(parsedStore.searchParams.get('return_to'), '/?lang=en&panel=store');
+
+    // When store panel is NOT active, return_to stays clean.
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        documentElement: { lang: 'en' },
+        querySelector: () => null,
+      },
+    });
+    const plainHref = loadedExports.buildLoginHref!('/auth/login');
+    const parsedPlain = new URL(plainHref, 'https://dsh.example');
+    assert.equal(parsedPlain.searchParams.get('return_to'), '/?lang=en');
+
+    // When URL already has an explicit panel, do not overwrite it.
+    fakeLoaderWindow.location = { pathname: '/', search: '?panel=domon-store&app=demo-echo' };
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        documentElement: { lang: 'en' },
+        querySelector: (selector: string) => (selector === '[data-store-panel]' ? {} : null),
+      },
+    });
+    const existingHref = loadedExports.buildLoginHref!('/auth/login');
+    const parsedExisting = new URL(existingHref, 'https://dsh.example');
+    assert.equal(parsedExisting.searchParams.get('return_to'), '/?panel=domon-store&app=demo-echo');
+  } finally {
+    if (prevDocument === undefined) {
+      Reflect.deleteProperty(globalThis, 'document');
+    } else {
+      Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDocument });
+    }
+  }
+});
+
 test('@aiapp-run/dsh-auth client bundle loads via __ModuleLoader__ and registers sidebar.footer.action SSO slot', () => {
   const testDir = dirname(fileURLToPath(import.meta.url));
   const clientCode = readFileSync(join(testDir, '..', 'lib', 'client.js'), 'utf8');

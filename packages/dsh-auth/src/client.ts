@@ -89,7 +89,22 @@ export function parseSessionPayload(raw: unknown): SessionSnapshot {
 export function buildLoginHref(loginUrl: string): string {
   const safeLoginUrl = sanitizeSameOriginPath(loginUrl, '/auth/login');
   if (typeof window === 'undefined') return safeLoginUrl;
-  const returnTo = `${window.location.pathname}${window.location.search}`;
+  let returnTo = `${window.location.pathname}${window.location.search}`;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (
+      !params.has('panel') &&
+      typeof document !== 'undefined' &&
+      typeof document.querySelector === 'function' &&
+      document.querySelector('[data-store-panel]') !== null
+    ) {
+      params.set('panel', 'store');
+      const suffix = params.toString();
+      returnTo = `${window.location.pathname || '/'}${suffix ? `?${suffix}` : ''}`;
+    }
+  } catch {
+    // keep raw pathname + search on invalid URLSearchParams environments
+  }
   const sep = safeLoginUrl.includes('?') ? '&' : '?';
   const lang = isZhLocale() ? 'zh-CN' : 'en';
   return `${safeLoginUrl}${sep}return_to=${encodeURIComponent(returnTo || '/')}&lang=${lang}`;
