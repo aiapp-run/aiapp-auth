@@ -362,4 +362,84 @@ describe('GET /api/auth/brand white-label configuration', () => {
     expect(seenStaticHeaders!.get('authorization')).toBeNull();
     expect(seenStaticHeaders!.get('if-none-match')).toBe('"asset-v1"');
   });
+
+  it('resolves loopback *.localhost X-Forwarded-Host canonical origins locally while keeping non-loopback PUBLIC_BASE_URL authoritative', async () => {
+    const localEnv = {
+      ...env,
+      PUBLIC_BASE_URL: 'http://127.0.0.1:20782',
+      ASSETS: {
+        fetch: async () =>
+          new Response('<!doctype html><html><head><title>AI App Auth</title></head><body></body></html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          }),
+      } as unknown as Fetcher,
+    };
+
+    const forwardedHeaders = {
+      Accept: 'text/html',
+      'X-Forwarded-Host': 'auth.aiapp.localhost:20789',
+    };
+
+    const termsRes = await worker.fetch(
+      new Request('http://127.0.0.1:20782/terms', { headers: forwardedHeaders }),
+      localEnv,
+      ctx,
+    );
+    expect(termsRes.status).toBe(200);
+    expect(termsRes.headers.get('link')).toBe('<http://auth.aiapp.localhost:20789/terms>; rel="canonical"');
+    const termsHtml = await termsRes.text();
+    expect(termsHtml).toContain('<link rel="canonical" href="http://auth.aiapp.localhost:20789/terms" />');
+    expect(termsHtml).toContain('<meta property="og:url" content="http://auth.aiapp.localhost:20789/terms" />');
+
+    const sitemapRes = await worker.fetch(
+      new Request('http://127.0.0.1:20782/sitemap.xml', { headers: forwardedHeaders }),
+      localEnv,
+      ctx,
+    );
+    expect(sitemapRes.status).toBe(200);
+    const sitemapXml = await sitemapRes.text();
+    expect(sitemapXml).toContain('<loc>http://auth.aiapp.localhost:20789/terms</loc>');
+    expect(sitemapXml).toContain('<loc>http://auth.aiapp.localhost:20789/privacy</loc>');
+
+    const robotsRes = await worker.fetch(
+      new Request('http://127.0.0.1:20782/robots.txt', { headers: forwardedHeaders }),
+      localEnv,
+      ctx,
+    );
+    expect(await robotsRes.text()).toContain('Sitemap: http://auth.aiapp.localhost:20789/sitemap.xml');
+
+    const loginRes = await worker.fetch(
+      new Request('http://127.0.0.1:20782/auth/login', { headers: forwardedHeaders }),
+      localEnv,
+      ctx,
+    );
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.headers.get('link')).toBe('<http://auth.aiapp.localhost:20789/auth/login>; rel="canonical"');
+    expect(await loginRes.text()).toContain('<link rel="canonical" href="http://auth.aiapp.localhost:20789/auth/login" />');
+
+    // Non-localhost X-Forwarded-Host must never override loopback PUBLIC_BASE_URL
+    const spoofedLocalRes = await worker.fetch(
+      new Request('http://127.0.0.1:20782/sitemap.xml', {
+        headers: { 'X-Forwarded-Host': 'evil.example:443' },
+      }),
+      localEnv,
+      ctx,
+    );
+    expect(await spoofedLocalRes.text()).toContain('<loc>http://127.0.0.1:20782/terms</loc>');
+
+    // Non-loopback production PUBLIC_BASE_URL must ignore any X-Forwarded-Host (even *.localhost)
+    const prodEnv = {
+      ...env,
+      PUBLIC_BASE_URL: 'https://auth.domon.ai',
+    };
+    const spoofedProdRes = await worker.fetch(
+      new Request('https://auth.domon.ai/sitemap.xml', {
+        headers: { 'X-Forwarded-Host': 'auth.aiapp.localhost:20789' },
+      }),
+      prodEnv,
+      ctx,
+    );
+    expect(await spoofedProdRes.text()).toContain('<loc>https://auth.domon.ai/terms</loc>');
+  });
 });

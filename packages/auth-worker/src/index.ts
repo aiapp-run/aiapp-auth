@@ -539,7 +539,7 @@ function renderAuthLegalHtml(
       const cookieHeader = c.req.header('cookie');
       const cookieLocale = readAuthLocaleCookie(cookieHeader);
       const locale = resolveAuthLegalLocale(reqUrl, c.req.header('accept-language'), cookieHeader);
-      const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL);
+      const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL, c.req.raw.headers);
       const canonicalUrl = `${canonicalOrigin}/${legalKind}`;
       const html = renderAuthLegalHtml(legalKind, {
         brandName,
@@ -564,7 +564,7 @@ function renderAuthLegalHtml(
 
   app.on(['GET', 'HEAD'], '/robots.txt', (c) => {
     const reqUrl = new URL(c.req.url);
-    const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL);
+    const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL, c.req.raw.headers);
     const body = `User-agent: *\nDisallow: /api/\nDisallow: /auth/\nAllow: /terms\nAllow: /privacy\nSitemap: ${canonicalOrigin}/sitemap.xml\n`;
     const headers: Record<string, string> = {
       'content-type': 'text/plain; charset=utf-8',
@@ -601,7 +601,7 @@ function renderAuthLegalHtml(
 
   app.on(['GET', 'HEAD'], '/sitemap.xml', (c) => {
     const reqUrl = new URL(c.req.url);
-    const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL);
+    const canonicalOrigin = resolveAuthCanonicalOrigin(reqUrl, c.env.PUBLIC_BASE_URL, c.req.raw.headers);
     const xml =
       `<?xml version="1.0" encoding="UTF-8"?>\n` +
       `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +

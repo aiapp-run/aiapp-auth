@@ -229,7 +229,7 @@ function buildSanitizedAssetRequest(targetUrl: URL, incoming: Request): Request 
       await cancelResponseBody(assetRes);
       return jsonNoStoreResponse({ error: 'AUTH_UI_INDEX_MISSING', status: assetRes.status }, 503);
     }
-    const canonicalUrl = `${resolveAuthCanonicalOrigin(url, c.env.PUBLIC_BASE_URL)}${url.pathname}`;
+    const canonicalUrl = `${resolveAuthCanonicalOrigin(url, c.env.PUBLIC_BASE_URL, c.req.raw.headers)}${url.pathname}`;
     const headers = new Headers(assetRes.headers);
     headers.set('Content-Type', 'text/html; charset=utf-8');
     headers.set('Cache-Control', 'private, no-store');

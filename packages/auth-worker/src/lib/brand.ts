@@ -89,16 +89,81 @@ function escapeHtmlText(raw: string): string {
   return raw.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-export function resolveAuthCanonicalOrigin(reqUrl: URL, configuredBaseUrl?: string): string {
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '[::1]' ||
+    normalized.endsWith('.localhost')
+  );
+}
+
+function parseForwardedLocalhostOrigin(headers?: Headers): string | null {
+  const rawForwardedHost = headers?.get('x-forwarded-host');
+  if (typeof rawForwardedHost !== 'string') {
+    return null;
+  }
+  const firstHop = rawForwardedHost.split(',')[0]?.trim() ?? '';
+  if (
+    firstHop.length === 0 ||
+    firstHop.length > 255 ||
+    /[\u0000-\u0020\u007f/\\@#?]/.test(firstHop)
+  ) {
+    return null;
+  }
+  try {
+    const parsed = new URL(`http://${firstHop}`);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.username === '' &&
+      parsed.password === '' &&
+      (host === 'localhost' || host.endsWith('.localhost'))
+    ) {
+      return parsed.origin;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function resolveAuthCanonicalOrigin(
+  reqUrl: URL,
+  configuredBaseUrl?: string,
+  headers?: Headers,
+): string {
   const raw = typeof configuredBaseUrl === 'string' ? configuredBaseUrl.trim() : '';
   if (raw.length > 0 && !/[\u0000-\u001f\u007f]/.test(raw)) {
     try {
       const parsed = new URL(raw);
-      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.username === '' && parsed.password === '') {
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        parsed.username === '' &&
+        parsed.password === ''
+      ) {
+        if (!isLoopbackHostname(parsed.hostname)) {
+          return parsed.origin;
+        }
+        const forwardedLocalhost = parseForwardedLocalhostOrigin(headers);
+        if (forwardedLocalhost !== null) {
+          return forwardedLocalhost;
+        }
+        const reqHost = reqUrl.hostname.toLowerCase();
+        if (reqHost === 'localhost' || reqHost.endsWith('.localhost')) {
+          return reqUrl.origin;
+        }
         return parsed.origin;
       }
     } catch {
       // fall through to request origin
+    }
+  }
+  if (isLoopbackHostname(reqUrl.hostname)) {
+    const forwardedLocalhost = parseForwardedLocalhostOrigin(headers);
+    if (forwardedLocalhost !== null) {
+      return forwardedLocalhost;
     }
   }
   return reqUrl.origin;
