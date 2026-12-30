@@ -99,6 +99,8 @@ test('auth-ui index/dist and auth views include styled .domon-auth-legal footer 
 
 test('localizedBrandLegalUrl preserves ?lang=zh-CN for same-origin legal links only', () => {
   assert.equal(localizedBrandLegalUrl('/terms', 'zh-CN'), '/terms?lang=zh-CN');
+  assert.equal(localizedBrandLegalUrl('/terms', 'zh'), '/terms?lang=zh-CN');
+  assert.equal(localizedBrandLegalUrl('/privacy', 'zh-Hans'), '/privacy?lang=zh-CN');
   assert.equal(localizedBrandLegalUrl('/terms#sec-1', 'zh-CN'), '/terms?lang=zh-CN#sec-1');
   assert.equal(localizedBrandLegalUrl('/terms?foo=1', 'zh-CN'), '/terms?foo=1&lang=zh-CN');
   assert.equal(localizedBrandLegalUrl('/terms?lang=en', 'zh-CN'), '/terms?lang=en');

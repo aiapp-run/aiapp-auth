@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   AUTH_MESSAGES,
   normalizeAuthLocale,
+  persistAuthLocale,
   resolveInitialAuthLocale,
 } from '../src/lib/i18n.ts';
 
@@ -113,5 +114,46 @@ describe('auth-ui i18n', () => {
     assert.ok(match && match[1], 'expected entry script tag in dist/index.html');
     const jsBundle = readFileSync(join(AUTH_UI_ROOT, 'dist', match[1]), 'utf8');
     assert.match(jsBundle, /ui_locales/);
+  });
+
+  it('persistAuthLocale updates an existing lang/locale query param without dropping other params', () => {
+    const originalWindow = globalThis.window;
+    const replacedUrls: string[] = [];
+    try {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        writable: true,
+        value: {
+          location: {
+            href: 'https://auth.example/auth/login?tab=register&lang=zh-CN#form',
+            hostname: 'auth.example',
+            protocol: 'https:',
+          },
+          history: {
+            state: { idx: 1 },
+            replaceState(_state: unknown, _title: string, url: string) {
+              replacedUrls.push(url);
+            },
+          },
+          localStorage: {
+            setItem() {},
+          },
+        },
+      });
+      persistAuthLocale('en');
+      assert.deepEqual(replacedUrls, ['/auth/login?tab=register&lang=en#form']);
+
+      // URLs without lang/locale remain untouched
+      (globalThis.window as unknown as { location: { href: string } }).location.href =
+        'https://auth.example/auth/login?tab=register';
+      persistAuthLocale('zh-CN');
+      assert.deepEqual(replacedUrls, ['/auth/login?tab=register&lang=en#form']);
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        writable: true,
+        value: originalWindow,
+      });
+    }
   });
 });

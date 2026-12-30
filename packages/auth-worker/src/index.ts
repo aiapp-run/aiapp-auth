@@ -2,7 +2,14 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { createAuth } from './auth';
 import type { DomonAuthBindings } from './env';
-import { resolveAuthBrandPayload, resolveAuthCanonicalOrigin, safeComplianceHubOrigin } from './lib/brand';
+import {
+  resolveAuthBrandPayload,
+  resolveAuthCanonicalOrigin,
+  resolveAuthLegalCanonicalUrl,
+  resolveExplicitAuthLegalLocale,
+  safeComplianceHubOrigin,
+  type AuthLegalLocale,
+} from './lib/brand';
 import { appOAuthAuthResponse } from './lib/oauth-provider';
 import {
   acceptsMediaType,
@@ -327,10 +334,9 @@ function resolveAuthLegalLocale(
   reqUrl: URL,
   acceptLangHeader: string | undefined,
   cookieHeader?: string | undefined,
-): 'zh-CN' | 'en' {
-  const param = (reqUrl.searchParams.get('lang') ?? reqUrl.searchParams.get('locale') ?? '').trim().toLowerCase();
-  if (param.startsWith('zh')) return 'zh-CN';
-  if (param.startsWith('en')) return 'en';
+): AuthLegalLocale {
+  const fromQuery = resolveExplicitAuthLegalLocale(reqUrl);
+  if (fromQuery !== null) return fromQuery;
   const fromCookie = readAuthLocaleCookie(cookieHeader);
   if (fromCookie !== null) return fromCookie;
   return (acceptLangHeader ?? '').toLowerCase().includes('zh') ? 'zh-CN' : 'en';
@@ -338,7 +344,8 @@ function resolveAuthLegalLocale(
 
 interface AuthLegalRenderOptions {
   readonly brandName: string;
-  readonly locale: 'zh-CN' | 'en';
+  readonly locale: AuthLegalLocale;
+  readonly baseUrl: string;
   readonly canonicalUrl: string;
   readonly hubOrigin?: string | undefined;
   readonly supportEmail?: string | undefined;
@@ -359,7 +366,7 @@ function renderAuthLegalHtml(
   kind: 'terms' | 'privacy',
   opts: AuthLegalRenderOptions,
 ): string {
-  const { brandName, locale, canonicalUrl, hubOrigin, supportEmail, operatorName, operatorAddress } = opts;
+  const { brandName, locale, baseUrl, canonicalUrl, hubOrigin, supportEmail, operatorName, operatorAddress } = opts;
   const isZh = locale === 'zh-CN';
   const title =
     kind === 'terms'
@@ -453,6 +460,7 @@ function renderAuthLegalHtml(
 
   const escapedDesc = escapeLegalHtml(sections[0]!.p.slice(0, 200));
   const escapedCanonical = escapeLegalHtml(canonicalUrl);
+  const escapedBaseUrl = escapeLegalHtml(baseUrl);
   const backLabel = isZh ? '← 返回登录' : '← Back to Sign In';
   const accountLabel = isZh ? '账户与已授权应用' : 'Account & Connected Apps';
   const otherHref = kind === 'terms' ? `/privacy?lang=${locale}` : `/terms?lang=${locale}`;
@@ -464,11 +472,11 @@ function renderAuthLegalHtml(
   const sectionsHtml = sections
     .map((s) => `<section class="card"><h2>${escapeLegalHtml(s.h2)}</h2><p>${escapeLegalHtml(s.p)}</p></section>`)
     .join('\n  ');
-  const enAlt = escapeLegalHtml(`${canonicalUrl}?lang=en`);
-  const zhAlt = escapeLegalHtml(`${canonicalUrl}?lang=zh-CN`);
+  const enAlt = escapeLegalHtml(`${baseUrl}?lang=en`);
+  const zhAlt = escapeLegalHtml(`${baseUrl}?lang=zh-CN`);
   const ogImage = (() => {
     try {
-      return escapeLegalHtml(`${new URL(canonicalUrl).origin}/og-image.svg`);
+      return escapeLegalHtml(`${new URL(baseUrl).origin}/og-image.svg`);
     } catch {
       return '';
     }
@@ -485,7 +493,7 @@ function renderAuthLegalHtml(
   <link rel="canonical" href="${escapedCanonical}" />
   <link rel="alternate" hreflang="en" href="${enAlt}" />
   <link rel="alternate" hreflang="zh-CN" href="${zhAlt}" />
-  <link rel="alternate" hreflang="x-default" href="${escapedCanonical}" />
+  <link rel="alternate" hreflang="x-default" href="${escapedBaseUrl}" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${heading}" />
   <meta property="og:description" content="${escapedDesc}" />
@@ -550,10 +558,11 @@ function renderAuthLegalHtml(
         c.req.raw.headers,
         c.env.AUTH_TRUSTED_ORIGINS,
       );
-      const canonicalUrl = `${canonicalOrigin}/${legalKind}`;
+      const { baseUrl, canonicalUrl } = resolveAuthLegalCanonicalUrl(canonicalOrigin, legalKind, reqUrl);
       const html = renderAuthLegalHtml(legalKind, {
         brandName,
         locale,
+        baseUrl,
         canonicalUrl,
         hubOrigin: safeComplianceHubOrigin(c.env.COMPLIANCE_HUB_ORIGIN),
         supportEmail: readSafeLegalField(c.env.AUTH_SUPPORT_EMAIL, 254),

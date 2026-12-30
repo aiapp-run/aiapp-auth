@@ -101,7 +101,8 @@ export async function fetchAuthBrand(
 }
 
 export function localizedBrandLegalUrl(rawUrl: string, locale: string): string {
-  if (locale !== 'zh-CN' || !rawUrl.startsWith('/') || rawUrl.startsWith('//')) {
+  const primaryLocale = locale.trim().toLowerCase().split(/[-_]/)[0];
+  if (primaryLocale !== 'zh' || !rawUrl.startsWith('/') || rawUrl.startsWith('//')) {
     return rawUrl;
   }
   const hashIdx = rawUrl.indexOf('#');

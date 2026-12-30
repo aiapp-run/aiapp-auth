@@ -1,7 +1,11 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import worker from '../src/index';
-import { stampAuthUiBrandHtml } from '../src/lib/brand';
+import {
+  normalizeAuthLegalLocale,
+  resolveAuthLegalCanonicalUrl,
+  stampAuthUiBrandHtml,
+} from '../src/lib/brand';
 
 const ctx = {
   waitUntil() {},
@@ -132,11 +136,21 @@ describe('GET /api/auth/brand white-label configuration', () => {
         ctx,
       );
       expect(queryOverrideRes.status).toBe(200);
-      expect(await queryOverrideRes.text()).toContain('<html lang="en">');
+      expect(queryOverrideRes.headers.get('link')).toBe(`<https://domon.test${path}?lang=en>; rel="canonical"`);
+      const queryOverrideHtml = await queryOverrideRes.text();
+      expect(queryOverrideHtml).toContain('<html lang="en">');
+      expect(queryOverrideHtml).toContain(`<link rel="canonical" href="https://domon.test${path}?lang=en" />`);
+      expect(queryOverrideHtml).toContain(`<meta property="og:url" content="https://domon.test${path}?lang=en" />`);
+      expect(queryOverrideHtml).toContain(`<link rel="alternate" hreflang="en" href="https://domon.test${path}?lang=en" />`);
+      expect(queryOverrideHtml).toContain(`<link rel="alternate" hreflang="zh-CN" href="https://domon.test${path}?lang=zh-CN" />`);
+      expect(queryOverrideHtml).toContain(`<link rel="alternate" hreflang="x-default" href="https://domon.test${path}" />`);
       expect(zhRes.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
       const zhHtml = await zhRes.text();
       expect(zhHtml).toContain('<html lang="zh-CN">');
       expect(zhHtml).toContain(`<link rel="canonical" href="https://domon.test${path}" />`);
+      expect(zhHtml).toContain(`<link rel="alternate" hreflang="en" href="https://domon.test${path}?lang=en" />`);
+      expect(zhHtml).toContain(`<link rel="alternate" hreflang="zh-CN" href="https://domon.test${path}?lang=zh-CN" />`);
+      expect(zhHtml).toContain(`<link rel="alternate" hreflang="x-default" href="https://domon.test${path}" />`);
       expect(zhHtml).toContain('<meta name="description"');
       expect(zhHtml).toContain('<meta property="og:title"');
       expect(zhHtml).toContain('<meta property="og:description"');
@@ -144,7 +158,56 @@ describe('GET /api/auth/brand white-label configuration', () => {
       expect(zhHtml).toContain('<meta name="twitter:card" content="summary" />');
       expect(zhHtml).toContain('Acme Identity');
       expect(zhHtml).toContain('href="/auth?lang=zh-CN"');
+      expect(zhHtml).toContain('href="/auth/apps?lang=zh-CN"');
+      expect(zhHtml).toContain(`href="${path === '/terms' ? '/privacy' : '/terms'}?lang=zh-CN"`);
       expect(zhHtml).toContain(`href="${path}?lang=en"`);
+
+      // Explicit ?lang=zh-CN / ?lang=zh emit self-referencing localized canonicals and strip arbitrary params
+      for (const rawQuery of ['?lang=zh-CN', '?lang=zh', '?lang=zh-CN&utm_source=partner&ref=123', '?locale=zh-Hans']) {
+        const explicitZhRes = await worker.fetch(
+          new Request(`https://auth.example${path}${rawQuery}`),
+          customEnv,
+          ctx,
+        );
+        expect(explicitZhRes.status).toBe(200);
+        expect(explicitZhRes.headers.get('link')).toBe(`<https://domon.test${path}?lang=zh-CN>; rel="canonical"`);
+        const explicitZhHtml = await explicitZhRes.text();
+        expect(explicitZhHtml).toContain('<html lang="zh-CN">');
+        expect(explicitZhHtml).toContain(`<link rel="canonical" href="https://domon.test${path}?lang=zh-CN" />`);
+        expect(explicitZhHtml).toContain(`<meta property="og:url" content="https://domon.test${path}?lang=zh-CN" />`);
+        expect(explicitZhHtml).toContain(`<link rel="alternate" hreflang="en" href="https://domon.test${path}?lang=en" />`);
+        expect(explicitZhHtml).toContain(`<link rel="alternate" hreflang="zh-CN" href="https://domon.test${path}?lang=zh-CN" />`);
+        expect(explicitZhHtml).toContain(`<link rel="alternate" hreflang="x-default" href="https://domon.test${path}" />`);
+        expect(explicitZhHtml).not.toContain('utm_source');
+        expect(explicitZhHtml).not.toContain('ref=123');
+        expect(explicitZhHtml).toContain('href="/auth?lang=zh-CN"');
+        expect(explicitZhHtml).toContain('href="/auth/apps?lang=zh-CN"');
+        expect(explicitZhHtml).toContain(`href="${path === '/terms' ? '/privacy' : '/terms'}?lang=zh-CN"`);
+        if (path === '/terms') {
+          expect(explicitZhHtml).toContain('13 周岁');
+        }
+      }
+
+      const explicitZhHeadRes = await worker.fetch(
+        new Request(`https://auth.example${path}?lang=zh&utm_campaign=audit`, { method: 'HEAD' }),
+        customEnv,
+        ctx,
+      );
+      expect(explicitZhHeadRes.status).toBe(200);
+      expect(explicitZhHeadRes.headers.get('link')).toBe(`<https://domon.test${path}?lang=zh-CN>; rel="canonical"`);
+
+      // Non-language or invalid lang query params never leak into canonicals
+      const noiseRes = await worker.fetch(
+        new Request(`https://auth.example${path}?utm_source=partner&lang=fr&foo=bar`),
+        customEnv,
+        ctx,
+      );
+      expect(noiseRes.status).toBe(200);
+      expect(noiseRes.headers.get('link')).toBe(`<https://domon.test${path}>; rel="canonical"`);
+      const noiseHtml = await noiseRes.text();
+      expect(noiseHtml).toContain(`<link rel="canonical" href="https://domon.test${path}" />`);
+      expect(noiseHtml).not.toContain('utm_source');
+      expect(noiseHtml).not.toContain('lang=fr');
 
       const customOriginRes = await worker.fetch(
         new Request(`https://auth.example${path}`),
@@ -168,10 +231,18 @@ describe('GET /api/auth/brand white-label configuration', () => {
         ctx,
       );
       expect(enRes.status).toBe(200);
+      expect(enRes.headers.get('link')).toBe(`<https://domon.test${path}?lang=en>; rel="canonical"`);
       const enHtml = await enRes.text();
       expect(enHtml).toContain('<html lang="en">');
+      expect(enHtml).toContain(`<link rel="canonical" href="https://domon.test${path}?lang=en" />`);
+      expect(enHtml).toContain(`<meta property="og:url" content="https://domon.test${path}?lang=en" />`);
       expect(enHtml).toContain('href="/auth?lang=en"');
+      expect(enHtml).toContain('href="/auth/apps?lang=en"');
+      expect(enHtml).toContain(`href="${path === '/terms' ? '/privacy' : '/terms'}?lang=en"`);
       expect(enHtml).toContain(`href="${path}?lang=zh-CN"`);
+      if (path === '/terms') {
+        expect(enHtml).toContain('at least 13 years old');
+      }
 
       const postRes = await worker.fetch(
         new Request(`https://auth.example${path}`, { method: 'POST' }),
@@ -441,5 +512,46 @@ describe('GET /api/auth/brand white-label configuration', () => {
       ctx,
     );
     expect(await spoofedProdRes.text()).toContain('<loc>https://auth.domon.ai/terms</loc>');
+  });
+
+  it('normalizes explicit legal locale parameters and strips arbitrary query noise from canonicals', () => {
+    expect(normalizeAuthLegalLocale('zh')).toBe('zh-CN');
+    expect(normalizeAuthLegalLocale('zh-CN')).toBe('zh-CN');
+    expect(normalizeAuthLegalLocale('zh_Hans')).toBe('zh-CN');
+    expect(normalizeAuthLegalLocale('en')).toBe('en');
+    expect(normalizeAuthLegalLocale('en-US')).toBe('en');
+    expect(normalizeAuthLegalLocale('english')).toBeNull();
+    expect(normalizeAuthLegalLocale('fr')).toBeNull();
+    expect(normalizeAuthLegalLocale('zh\u0000')).toBeNull();
+
+    expect(
+      resolveAuthLegalCanonicalUrl('https://auth.example', 'terms', new URL('https://auth.example/terms')),
+    ).toEqual({
+      baseUrl: 'https://auth.example/terms',
+      canonicalUrl: 'https://auth.example/terms',
+      explicitLocale: null,
+    });
+    expect(
+      resolveAuthLegalCanonicalUrl(
+        'https://auth.example',
+        'terms',
+        new URL('https://auth.example/terms?lang=zh&utm_source=x'),
+      ),
+    ).toEqual({
+      baseUrl: 'https://auth.example/terms',
+      canonicalUrl: 'https://auth.example/terms?lang=zh-CN',
+      explicitLocale: 'zh-CN',
+    });
+    expect(
+      resolveAuthLegalCanonicalUrl(
+        'https://auth.example',
+        'privacy',
+        new URL('https://auth.example/privacy?lang=en-US&foo=bar'),
+      ),
+    ).toEqual({
+      baseUrl: 'https://auth.example/privacy',
+      canonicalUrl: 'https://auth.example/privacy?lang=en',
+      explicitLocale: 'en',
+    });
   });
 });

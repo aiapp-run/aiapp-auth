@@ -205,6 +205,38 @@ export function resolveAuthCanonicalOrigin(
   return reqUrl.origin;
 }
 
+export type AuthLegalLocale = 'zh-CN' | 'en';
+
+export function normalizeAuthLegalLocale(raw: string | null | undefined): AuthLegalLocale | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 64 || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return null;
+  }
+  const primary = trimmed.toLowerCase().split(/[-_]/)[0];
+  if (primary === 'zh') return 'zh-CN';
+  if (primary === 'en') return 'en';
+  return null;
+}
+
+export function resolveExplicitAuthLegalLocale(reqUrl: URL): AuthLegalLocale | null {
+  return (
+    normalizeAuthLegalLocale(reqUrl.searchParams.get('lang')) ??
+    normalizeAuthLegalLocale(reqUrl.searchParams.get('locale'))
+  );
+}
+
+export function resolveAuthLegalCanonicalUrl(
+  canonicalOrigin: string,
+  legalKind: 'terms' | 'privacy',
+  reqUrl: URL,
+): { readonly baseUrl: string; readonly canonicalUrl: string; readonly explicitLocale: AuthLegalLocale | null } {
+  const baseUrl = `${canonicalOrigin}/${legalKind}`;
+  const explicitLocale = resolveExplicitAuthLegalLocale(reqUrl);
+  const canonicalUrl = explicitLocale !== null ? `${baseUrl}?lang=${explicitLocale}` : baseUrl;
+  return { baseUrl, canonicalUrl, explicitLocale };
+}
+
 export function stampAuthUiBrandHtml(
   html: string,
   brand: AuthWorkerBrandPayload,

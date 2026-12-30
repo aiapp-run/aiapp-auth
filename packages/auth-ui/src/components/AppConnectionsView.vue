@@ -197,7 +197,10 @@ async function load() {
     const { data } = await getSession();
     if (cancelled) return;
     if (!data || !isSafeObjectRecord(data.user) || Reflect.get(data.user, 'isAnonymous') === true) {
-      await router.replace({ path: '/', query: { redirect: currentTarget } });
+      await router.replace({
+        path: '/',
+        query: authLocale.value === 'zh-CN' ? { redirect: currentTarget, lang: 'zh-CN' } : { redirect: currentTarget },
+      });
       return;
     }
     const rawName = Reflect.get(data.user, 'name');
@@ -206,7 +209,10 @@ async function load() {
     currentUserEmail.value = typeof rawEmail === 'string' ? rawEmail.trim() : '';
   } catch {
     if (cancelled) return;
-    await router.replace({ path: '/', query: { redirect: currentTarget } });
+    await router.replace({
+      path: '/',
+      query: authLocale.value === 'zh-CN' ? { redirect: currentTarget, lang: 'zh-CN' } : { redirect: currentTarget },
+    });
     return;
   }
   await Promise.all([loadAuthorizations(), loadSessions(), loadAiPolicy()]);

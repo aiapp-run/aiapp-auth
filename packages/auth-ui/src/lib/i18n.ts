@@ -126,6 +126,23 @@ export function persistAuthLocale(locale: AuthLocale): void {
   if (typeof window !== 'undefined') {
     Reflect.set(window, '__INITIAL_LOCALE__', locale);
     try {
+      const currentHref = window.location?.href;
+      if (typeof currentHref === 'string' && currentHref.length > 0 && typeof window.history?.replaceState === 'function') {
+        const currentUrl = new URL(currentHref);
+        if (currentUrl.searchParams.has('lang') || currentUrl.searchParams.has('locale')) {
+          currentUrl.searchParams.set('lang', locale);
+          currentUrl.searchParams.delete('locale');
+          window.history.replaceState(
+            window.history.state,
+            '',
+            `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`,
+          );
+        }
+      }
+    } catch {
+      // ignore history update failure
+    }
+    try {
       window.localStorage.setItem('aiapp_locale', locale);
       window.localStorage.setItem('domon:locale', locale === 'zh-CN' ? 'zh' : 'en');
       window.localStorage.setItem('dsh-shell-locale', locale);
