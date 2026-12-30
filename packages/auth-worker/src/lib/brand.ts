@@ -37,8 +37,9 @@ export function safeComplianceHubOrigin(raw: string | undefined): string | undef
   }
   try {
     const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
     const isLoopback =
-      parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]';
+      host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host.endsWith('.localhost');
     if (
       (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) ||
       parsed.username !== '' ||

@@ -362,12 +362,22 @@ function readSafeLegalField(raw: string | undefined, maxLen: number): string | u
   return trimmed;
 }
 
+const SAFE_SUPPORT_EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+
+function readSafeSupportEmail(raw: string | undefined): string | undefined {
+  const trimmed = readSafeLegalField(raw, 254);
+  if (!trimmed || !SAFE_SUPPORT_EMAIL_RE.test(trimmed)) return undefined;
+  return trimmed;
+}
+
 function renderAuthLegalHtml(
   kind: 'terms' | 'privacy',
   opts: AuthLegalRenderOptions,
 ): string {
   const { brandName, locale, baseUrl, canonicalUrl, hubOrigin, supportEmail, operatorName, operatorAddress } = opts;
   const isZh = locale === 'zh-CN';
+  const safeEmail = readSafeSupportEmail(supportEmail);
+  const hasContactChannel = Boolean(safeEmail || hubOrigin);
   const title =
     kind === 'terms'
       ? isZh
@@ -377,88 +387,126 @@ function renderAuthLegalHtml(
         ? `${brandName} 隐私政策`
         : `${brandName} Privacy Policy`;
   const heading = escapeLegalHtml(title);
-  const operatorLine = isZh
+  const operatorLineHtml = isZh
     ? operatorName
-      ? `运营主体：${operatorName}${operatorAddress ? `（注册地址：${operatorAddress}）` : ''}`
+      ? `运营主体：${escapeLegalHtml(operatorName)}${operatorAddress ? `（注册地址：${escapeLegalHtml(operatorAddress)}）` : ''}`
       : '运营主体：独立部署的身份认证实例（由当前部署方负责运营与合规）'
     : operatorName
-      ? `Operating entity: ${operatorName}${operatorAddress ? ` (Address: ${operatorAddress})` : ''}`
+      ? `Operating entity: ${escapeLegalHtml(operatorName)}${operatorAddress ? ` (Address: ${escapeLegalHtml(operatorAddress)})` : ''}`
       : 'Operating entity: Self-hosted identity instance (operated by the deploying organization)';
-  const contactLine = isZh
-    ? supportEmail
-      ? `支持与隐私联系邮箱：${supportEmail}`
-      : '支持与隐私联系：请通过部署方公示的官方支持邮箱联系'
-    : supportEmail
-      ? `Support & privacy contact: ${supportEmail}`
-      : 'Support & privacy contact: Please contact the deploying organization via its published support channel';
+  const emailLinkHtml = safeEmail
+    ? `<a href="mailto:${escapeLegalHtml(safeEmail)}">${escapeLegalHtml(safeEmail)}</a>`
+    : '';
+  const hubSupportLinkHtml = hubOrigin
+    ? `<a href="${escapeLegalHtml(`${hubOrigin}/support?lang=${isZh ? 'zh' : 'en'}`)}">${isZh ? '支持与合规中心' : 'Support &amp; Compliance Center'}</a>`
+    : '';
+  const contactLineHtml = isZh
+    ? emailLinkHtml && hubSupportLinkHtml
+      ? `支持与隐私联系：${emailLinkHtml} · ${hubSupportLinkHtml}`
+      : emailLinkHtml
+        ? `支持与隐私联系邮箱：${emailLinkHtml}`
+        : hubSupportLinkHtml
+          ? `支持与隐私合规入口：${hubSupportLinkHtml}`
+          : '支持与隐私联系：当前自托管实例尚未配置对外支持邮箱或合规中心；部署运营方可通过环境变量 <code>AUTH_SUPPORT_EMAIL</code> 或 <code>COMPLIANCE_HUB_ORIGIN</code> 配置实际联系渠道'
+    : emailLinkHtml && hubSupportLinkHtml
+      ? `Support &amp; privacy contact: ${emailLinkHtml} · ${hubSupportLinkHtml}`
+      : emailLinkHtml
+        ? `Support &amp; privacy contact: ${emailLinkHtml}`
+        : hubSupportLinkHtml
+          ? `Support &amp; privacy inquiries: ${hubSupportLinkHtml}`
+          : 'Support &amp; privacy contact: Not configured on this self-hosted deployment; the deployment operator configures the support channel via <code>AUTH_SUPPORT_EMAIL</code> and/or <code>COMPLIANCE_HUB_ORIGIN</code>';
   const hubLinkHtml = hubOrigin
     ? isZh
       ? `<p class="hub-banner">完整平台商户条款、退款与合规文档请参阅：<a href="${escapeLegalHtml(`${hubOrigin}/${kind}?lang=zh`)}">${escapeLegalHtml(`${hubOrigin}/${kind}`)}</a></p>`
       : `<p class="hub-banner">For full platform merchant terms, refund, and compliance disclosures, see: <a href="${escapeLegalHtml(`${hubOrigin}/${kind}?lang=en`)}">${escapeLegalHtml(`${hubOrigin}/${kind}`)}</a></p>`
     : '';
 
-  const sections: readonly { readonly h2: string; readonly p: string }[] =
+  const sections: readonly { readonly h2: string; readonly pHtml: string; readonly plainText?: string }[] =
     kind === 'terms'
       ? isZh
         ? [
             {
               h2: '1. 服务范围与账号责任',
-              p: `${brandName} 提供统一身份认证、OAuth2/PKCE 应用授权与活跃会话管理。您须年满 13 周岁（或达到所在司法管辖区规定的更高最低使用年龄，并在适用法律要求时获得父母或法定监护人同意）方可使用本认证服务；本服务不面向 13 周岁以下儿童提供。使用本服务即表示您同意妥善保管登录凭证、不实施未授权访问或撞库攻击，并在授权第三方 AI 应用时核对所请求权限（如 app:identity）。`,
+              plainText: `${brandName} 提供统一身份认证、OAuth2/PKCE 应用授权与活跃会话管理。您须年满 13 周岁（或达到所在司法管辖区规定的更高最低使用年龄，并在适用法律要求时获得父母或法定监护人同意）方可使用本认证服务；本服务不面向 13 周岁以下儿童提供。使用本服务即表示您同意妥善保管登录凭证、不实施未授权访问或撞库攻击，并在授权第三方 AI 应用时核对所请求权限（如 app:identity）。`,
+              pHtml: escapeLegalHtml(
+                `${brandName} 提供统一身份认证、OAuth2/PKCE 应用授权与活跃会话管理。您须年满 13 周岁（或达到所在司法管辖区规定的更高最低使用年龄，并在适用法律要求时获得父母或法定监护人同意）方可使用本认证服务；本服务不面向 13 周岁以下儿童提供。使用本服务即表示您同意妥善保管登录凭证、不实施未授权访问或撞库攻击，并在授权第三方 AI 应用时核对所请求权限（如 app:identity）。`,
+              ),
             },
             {
               h2: '2. 授权管理与安全终止',
-              p: '您可随时在登录后进入账户管理页（/auth/apps）查看并撤销已授权应用或登出所有活跃会话。如发现欺诈、凭证滥用或危害平台安全的行为，运营方有权立即吊销会话并暂停账号访问。',
+              pHtml: escapeLegalHtml(
+                '您可随时在登录后进入账户管理页（/auth/apps）查看并撤销已授权应用或登出所有活跃会话。如发现欺诈、凭证滥用或危害平台安全的行为，运营方有权立即吊销会话并暂停账号访问。',
+              ),
             },
             {
               h2: '3. 主体与联系方式',
-              p: `${operatorLine}。${contactLine}。`,
+              pHtml: `${operatorLineHtml}。${contactLineHtml}。`,
             },
           ]
         : [
             {
               h2: '1. Scope, Eligibility & Account Responsibilities',
-              p: `${brandName} provides unified authentication, OAuth2/PKCE app authorization, and active session management. You must be at least 13 years old (or the higher minimum age required in your jurisdiction, with parental or legal guardian consent where required by law) to use this service; this service is not directed to children under 13. By using this service, you agree to safeguard credentials against unauthorized access or abuse and to review requested permission scopes (such as app:identity) before authorizing AI Apps.`,
+              plainText: `${brandName} provides unified authentication, OAuth2/PKCE app authorization, and active session management. You must be at least 13 years old (or the higher minimum age required in your jurisdiction, with parental or legal guardian consent where required by law) to use this service; this service is not directed to children under 13. By using this service, you agree to safeguard credentials against unauthorized access or abuse and to review requested permission scopes (such as app:identity) before authorizing AI Apps.`,
+              pHtml: escapeLegalHtml(
+                `${brandName} provides unified authentication, OAuth2/PKCE app authorization, and active session management. You must be at least 13 years old (or the higher minimum age required in your jurisdiction, with parental or legal guardian consent where required by law) to use this service; this service is not directed to children under 13. By using this service, you agree to safeguard credentials against unauthorized access or abuse and to review requested permission scopes (such as app:identity) before authorizing AI Apps.`,
+              ),
             },
             {
               h2: '2. Authorization Control & Security Enforcement',
-              p: 'You may review connected apps, revoke OAuth2 grants, or sign out all active sessions at any time in account settings (/auth/apps). We may suspend access or revoke sessions for fraud, credential abuse, or security threats.',
+              pHtml: escapeLegalHtml(
+                'You may review connected apps, revoke OAuth2 grants, or sign out all active sessions at any time in account settings (/auth/apps). We may suspend access or revoke sessions for fraud, credential abuse, or security threats.',
+              ),
             },
             {
               h2: '3. Operator & Contact',
-              p: `${operatorLine}. ${contactLine}.`,
+              pHtml: `${operatorLineHtml}. ${contactLineHtml}.`,
             },
           ]
       : isZh
         ? [
             {
               h2: '1. 数据最小化处理范围与 Cookie 说明',
-              p: `${brandName} 仅在身份验证、会话安全、密码找回与应用授权确认所需的最小范围内处理账号邮箱、加密口令摘要、会话标识及授权记录，绝不出售个人数据。仅使用维持登录态所需的必要 HttpOnly Cookie 与语言偏好 Cookie（aiapp_locale），无广告追踪。`,
+              plainText: `${brandName} 仅在身份验证、会话安全、密码找回与应用授权确认所需的最小范围内处理账号邮箱、加密口令摘要、会话标识及授权记录，绝不出售个人数据。仅使用维持登录态所需的必要 HttpOnly Cookie 与语言偏好 Cookie（aiapp_locale），无广告追踪。`,
+              pHtml: escapeLegalHtml(
+                `${brandName} 仅在身份验证、会话安全、密码找回与应用授权确认所需的最小范围内处理账号邮箱、加密口令摘要、会话标识及授权记录，绝不出售个人数据。仅使用维持登录态所需的必要 HttpOnly Cookie 与语言偏好 Cookie（aiapp_locale），无广告追踪。`,
+              ),
             },
             {
               h2: '2. 数据留存与您的权利（GDPR / CCPA / PIPL）',
-              p: '账户与授权记录在账户存续期间保留；您可随时登录 /auth/apps 撤销已授权应用及活跃会话。如需导出或删除个人数据，请通过下方联系方式提交请求，经核验后将在 15 个工作日内处理（法定安全审计留存除外）。',
+              pHtml: escapeLegalHtml(
+                hasContactChannel
+                  ? '账户与授权记录在账户存续期间保留；您可随时登录 /auth/apps 撤销已授权应用及活跃会话。如需导出或删除个人数据，请通过下方联系方式提交请求，经核验后将在 15 个工作日内处理（法定安全审计留存除外）。'
+                  : '账户与授权记录在账户存续期间保留；您可随时登录 /auth/apps 撤销已授权应用及活跃会话。经核验的数据导出或删除请求由部署运营方在 15 个工作日内处理（法定安全审计留存除外）。',
+              ),
             },
             {
               h2: '3. 数据控制者与联系方式',
-              p: `${operatorLine}。${contactLine}。`,
+              pHtml: `${operatorLineHtml}。${contactLineHtml}。`,
             },
           ]
         : [
             {
               h2: '1. Minimal Data Processing & Strictly Necessary Cookies',
-              p: `${brandName} processes only the minimum account email, salted password hash, session identifiers, and OAuth2 consent records required for sign-in, session security, and app authorization. We never sell or share personal data for advertising. Only strictly necessary HttpOnly session cookies and locale preference cookies (aiapp_locale) are used.`,
+              plainText: `${brandName} processes only the minimum account email, salted password hash, session identifiers, and OAuth2 consent records required for sign-in, session security, and app authorization. We never sell or share personal data for advertising. Only strictly necessary HttpOnly session cookies and locale preference cookies (aiapp_locale) are used.`,
+              pHtml: escapeLegalHtml(
+                `${brandName} processes only the minimum account email, salted password hash, session identifiers, and OAuth2 consent records required for sign-in, session security, and app authorization. We never sell or share personal data for advertising. Only strictly necessary HttpOnly session cookies and locale preference cookies (aiapp_locale) are used.`,
+              ),
             },
             {
               h2: '2. Retention & Your Rights (GDPR / CCPA / PIPL)',
-              p: 'Account and consent records are retained while your account remains active. You may revoke app authorizations and active sessions directly at /auth/apps at any time. To request data export or erasure, contact the channel below; verified requests are fulfilled within 15 business days subject to statutory security/audit retention.',
+              pHtml: escapeLegalHtml(
+                hasContactChannel
+                  ? 'Account and consent records are retained while your account remains active. You may revoke app authorizations and active sessions directly at /auth/apps at any time. To request data export or erasure, use the contact channel below; verified requests are fulfilled within 15 business days subject to statutory security/audit retention.'
+                  : 'Account and consent records are retained while your account remains active. You may revoke app authorizations and active sessions directly at /auth/apps at any time. Verified data export or erasure requests are fulfilled by the deploying operator within 15 business days subject to statutory security/audit retention.',
+              ),
             },
             {
               h2: '3. Data Controller & Contact',
-              p: `${operatorLine}. ${contactLine}.`,
+              pHtml: `${operatorLineHtml}. ${contactLineHtml}.`,
             },
           ];
 
-  const escapedDesc = escapeLegalHtml(sections[0]!.p.slice(0, 200));
+  const escapedDesc = escapeLegalHtml((sections[0]!.plainText ?? '').slice(0, 200));
   const escapedCanonical = escapeLegalHtml(canonicalUrl);
   const escapedBaseUrl = escapeLegalHtml(baseUrl);
   const backLabel = isZh ? '← 返回登录' : '← Back to Sign In';
@@ -470,7 +518,7 @@ function renderAuthLegalHtml(
   const toggleLabel = isZh ? 'English' : '中文';
   const effectiveLabel = isZh ? '生效日期：2026-01-01' : 'Effective Date: 2026-01-01';
   const sectionsHtml = sections
-    .map((s) => `<section class="card"><h2>${escapeLegalHtml(s.h2)}</h2><p>${escapeLegalHtml(s.p)}</p></section>`)
+    .map((s) => `<section class="card"><h2>${escapeLegalHtml(s.h2)}</h2><p>${s.pHtml}</p></section>`)
     .join('\n  ');
   const enAlt = escapeLegalHtml(`${baseUrl}?lang=en`);
   const zhAlt = escapeLegalHtml(`${baseUrl}?lang=zh-CN`);
@@ -511,7 +559,8 @@ function renderAuthLegalHtml(
     .hub-banner { padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(37, 99, 235, 0.35); background: rgba(37, 99, 235, 0.08); margin-bottom: 16px; }
     .card { padding: 18px 20px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.35); margin-bottom: 14px; }
     .card h2 { margin: 0 0 8px; font-size: 1.05rem; }
-    .card p { margin: 0; }
+    .card p { margin: 0; overflow-wrap: anywhere; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; overflow-wrap: anywhere; }
     nav { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; font-size: 0.92rem; }
     @media (prefers-color-scheme: dark) {
       body { background: #0b1120; color: #f1f5f9; }

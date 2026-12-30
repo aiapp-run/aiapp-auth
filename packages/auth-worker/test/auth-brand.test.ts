@@ -554,4 +554,85 @@ describe('GET /api/auth/brand white-label configuration', () => {
       explicitLocale: 'en',
     });
   });
+
+  it('renders real clickable mailto and compliance hub support links when configured, and honest non-dangling copy when unconfigured', async () => {
+    const {
+      COMPLIANCE_HUB_ORIGIN: _hub,
+      AUTH_SUPPORT_EMAIL: _email,
+      AUTH_OPERATOR_NAME: _op,
+      ...unconfiguredEnv
+    } = env;
+    // 1) Unconfigured OSS default: zero dangling "contact the channel below" promise; explains env config honestly
+    for (const lang of ['en', 'zh-CN'] as const) {
+      const unconfiguredRes = await worker.fetch(
+        new Request(`https://auth.example/privacy?lang=${lang}`),
+        unconfiguredEnv,
+        ctx,
+      );
+      expect(unconfiguredRes.status).toBe(200);
+      const html = await unconfiguredRes.text();
+      expect(html).not.toContain('mailto:');
+      expect(html).not.toContain('<p class="hub-banner">');
+      expect(html).toContain('AUTH_SUPPORT_EMAIL');
+      expect(html).toContain('COMPLIANCE_HUB_ORIGIN');
+      if (lang === 'en') {
+        expect(html).not.toContain('contact the channel below');
+        expect(html).not.toContain('use the contact channel below');
+      } else {
+        expect(html).not.toContain('请通过下方联系方式提交请求');
+      }
+    }
+
+    // 2) Configured HTTPS hub + support email: renders clickable mailto: and hub /support links
+    const configuredEnv = {
+      ...env,
+      COMPLIANCE_HUB_ORIGIN: 'https://hub.example.test',
+      AUTH_SUPPORT_EMAIL: 'privacy@example.test',
+      AUTH_OPERATOR_NAME: 'Example Identity Org',
+    };
+    const enConfiguredRes = await worker.fetch(
+      new Request('https://auth.example/privacy?lang=en'),
+      configuredEnv,
+      ctx,
+    );
+    expect(enConfiguredRes.status).toBe(200);
+    const enHtml = await enConfiguredRes.text();
+    expect(enHtml).toContain('href="mailto:privacy@example.test"');
+    expect(enHtml).toContain('href="https://hub.example.test/support?lang=en"');
+    expect(enHtml).toContain('Support &amp; Compliance Center');
+    expect(enHtml).toContain('href="https://hub.example.test/privacy?lang=en"');
+    expect(enHtml).toContain('Example Identity Org');
+
+    // 3) Sandbox *.localhost loopback hub origin is accepted safely while non-HTTPS non-loopback is rejected
+    const sandboxEnv = {
+      ...env,
+      COMPLIANCE_HUB_ORIGIN: 'http://domon.aiapp.localhost:21909',
+      AUTH_SUPPORT_EMAIL: 'sandbox-support@domon.local',
+    };
+    const zhSandboxRes = await worker.fetch(
+      new Request('http://auth.aiapp.localhost:21909/privacy?lang=zh-CN'),
+      sandboxEnv,
+      ctx,
+    );
+    expect(zhSandboxRes.status).toBe(200);
+    const zhHtml = await zhSandboxRes.text();
+    expect(zhHtml).toContain('href="mailto:sandbox-support@domon.local"');
+    expect(zhHtml).toContain('href="http://domon.aiapp.localhost:21909/support?lang=zh"');
+    expect(zhHtml).toContain('支持与合规中心');
+
+    const unsafeEnv = {
+      ...env,
+      COMPLIANCE_HUB_ORIGIN: 'http://evil.example.test',
+      AUTH_SUPPORT_EMAIL: 'not-an-email',
+    };
+    const unsafeRes = await worker.fetch(
+      new Request('https://auth.example/privacy?lang=en'),
+      unsafeEnv,
+      ctx,
+    );
+    const unsafeHtml = await unsafeRes.text();
+    expect(unsafeHtml).not.toContain('evil.example.test');
+    expect(unsafeHtml).not.toContain('mailto:');
+    expect(unsafeHtml).not.toContain('contact the channel below');
+  });
 });
