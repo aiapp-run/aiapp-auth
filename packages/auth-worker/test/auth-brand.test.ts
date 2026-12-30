@@ -584,24 +584,43 @@ describe('GET /api/auth/brand white-label configuration', () => {
     }
 
     // 2) Configured HTTPS hub + support email: renders clickable mailto: and hub /support links
+    //    plus concise bilingual anchor labels (never bare raw URLs) and safe 320px wrapping CSS.
     const configuredEnv = {
       ...env,
       COMPLIANCE_HUB_ORIGIN: 'https://hub.example.test',
       AUTH_SUPPORT_EMAIL: 'privacy@example.test',
       AUTH_OPERATOR_NAME: 'Example Identity Org',
     };
-    const enConfiguredRes = await worker.fetch(
+    const enPrivacyRes = await worker.fetch(
       new Request('https://auth.example/privacy?lang=en'),
       configuredEnv,
       ctx,
     );
-    expect(enConfiguredRes.status).toBe(200);
-    const enHtml = await enConfiguredRes.text();
-    expect(enHtml).toContain('href="mailto:privacy@example.test"');
-    expect(enHtml).toContain('href="https://hub.example.test/support?lang=en"');
-    expect(enHtml).toContain('Support &amp; Compliance Center');
-    expect(enHtml).toContain('href="https://hub.example.test/privacy?lang=en"');
-    expect(enHtml).toContain('Example Identity Org');
+    expect(enPrivacyRes.status).toBe(200);
+    const enPrivacyHtml = await enPrivacyRes.text();
+    expect(enPrivacyHtml).toContain('href="mailto:privacy@example.test"');
+    expect(enPrivacyHtml).toContain('href="https://hub.example.test/support?lang=en"');
+    expect(enPrivacyHtml).toContain('Support &amp; Compliance Center');
+    expect(enPrivacyHtml).toContain(
+      '<a href="https://hub.example.test/privacy?lang=en">View Platform Privacy Policy</a>',
+    );
+    expect(enPrivacyHtml).not.toContain('>https://hub.example.test/privacy<');
+    expect(enPrivacyHtml).toContain('Example Identity Org');
+    expect(enPrivacyHtml).toContain('overflow-wrap: anywhere; word-break: break-word; max-width: 100%;');
+    expect(enPrivacyHtml).toMatch(/\.hub-banner\s*\{[^}]*overflow-wrap:\s*anywhere[^}]*word-break:\s*break-word[^}]*max-width:\s*100%/);
+    expect(enPrivacyHtml).toMatch(/main\s*\{[^}]*max-width:\s*100%[^}]*overflow-wrap:\s*anywhere[^}]*word-break:\s*break-word/);
+    expect(enPrivacyHtml).toMatch(/\.card\s*\{[^}]*overflow-wrap:\s*anywhere[^}]*word-break:\s*break-word[^}]*max-width:\s*100%/);
+    expect(enPrivacyHtml).not.toMatch(/overflow\s*:\s*hidden/i);
+
+    const enTermsRes = await worker.fetch(
+      new Request('https://auth.example/terms?lang=en'),
+      configuredEnv,
+      ctx,
+    );
+    expect(enTermsRes.status).toBe(200);
+    const enTermsHtml = await enTermsRes.text();
+    expect(enTermsHtml).toContain('<a href="https://hub.example.test/terms?lang=en">View Platform Terms</a>');
+    expect(enTermsHtml).not.toContain('>https://hub.example.test/terms<');
 
     // 3) Sandbox *.localhost loopback hub origin is accepted safely while non-HTTPS non-loopback is rejected
     const sandboxEnv = {
@@ -609,16 +628,32 @@ describe('GET /api/auth/brand white-label configuration', () => {
       COMPLIANCE_HUB_ORIGIN: 'http://domon.aiapp.localhost:21909',
       AUTH_SUPPORT_EMAIL: 'sandbox-support@domon.local',
     };
-    const zhSandboxRes = await worker.fetch(
+    const zhPrivacyRes = await worker.fetch(
       new Request('http://auth.aiapp.localhost:21909/privacy?lang=zh-CN'),
       sandboxEnv,
       ctx,
     );
-    expect(zhSandboxRes.status).toBe(200);
-    const zhHtml = await zhSandboxRes.text();
-    expect(zhHtml).toContain('href="mailto:sandbox-support@domon.local"');
-    expect(zhHtml).toContain('href="http://domon.aiapp.localhost:21909/support?lang=zh"');
-    expect(zhHtml).toContain('支持与合规中心');
+    expect(zhPrivacyRes.status).toBe(200);
+    const zhPrivacyHtml = await zhPrivacyRes.text();
+    expect(zhPrivacyHtml).toContain('href="mailto:sandbox-support@domon.local"');
+    expect(zhPrivacyHtml).toContain('href="http://domon.aiapp.localhost:21909/support?lang=zh"');
+    expect(zhPrivacyHtml).toContain('支持与合规中心');
+    expect(zhPrivacyHtml).toContain(
+      '<a href="http://domon.aiapp.localhost:21909/privacy?lang=zh">查看平台隐私政策</a>',
+    );
+    expect(zhPrivacyHtml).not.toContain('>http://domon.aiapp.localhost:21909/privacy<');
+
+    const zhTermsRes = await worker.fetch(
+      new Request('http://auth.aiapp.localhost:21909/terms?lang=zh-CN'),
+      sandboxEnv,
+      ctx,
+    );
+    expect(zhTermsRes.status).toBe(200);
+    const zhTermsHtml = await zhTermsRes.text();
+    expect(zhTermsHtml).toContain(
+      '<a href="http://domon.aiapp.localhost:21909/terms?lang=zh">查看平台服务条款</a>',
+    );
+    expect(zhTermsHtml).not.toContain('>http://domon.aiapp.localhost:21909/terms<');
 
     const unsafeEnv = {
       ...env,

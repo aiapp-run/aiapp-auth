@@ -415,10 +415,18 @@ function renderAuthLegalHtml(
         : hubSupportLinkHtml
           ? `Support &amp; privacy inquiries: ${hubSupportLinkHtml}`
           : 'Support &amp; privacy contact: Not configured on this self-hosted deployment; the deployment operator configures the support channel via <code>AUTH_SUPPORT_EMAIL</code> and/or <code>COMPLIANCE_HUB_ORIGIN</code>';
+  const hubLinkLabel =
+    kind === 'terms'
+      ? isZh
+        ? '查看平台服务条款'
+        : 'View Platform Terms'
+      : isZh
+        ? '查看平台隐私政策'
+        : 'View Platform Privacy Policy';
   const hubLinkHtml = hubOrigin
     ? isZh
-      ? `<p class="hub-banner">完整平台商户条款、退款与合规文档请参阅：<a href="${escapeLegalHtml(`${hubOrigin}/${kind}?lang=zh`)}">${escapeLegalHtml(`${hubOrigin}/${kind}`)}</a></p>`
-      : `<p class="hub-banner">For full platform merchant terms, refund, and compliance disclosures, see: <a href="${escapeLegalHtml(`${hubOrigin}/${kind}?lang=en`)}">${escapeLegalHtml(`${hubOrigin}/${kind}`)}</a></p>`
+      ? `<p class="hub-banner">完整平台商户条款、退款与合规文档请参阅：<a href="${escapeLegalHtml(`${hubOrigin}/${kind}?lang=zh`)}">${hubLinkLabel}</a></p>`
+      : `<p class="hub-banner">For full platform merchant terms, refund, and compliance disclosures, see: <a href="${escapeLegalHtml(`${hubOrigin}/${kind}?lang=en`)}">${hubLinkLabel}</a></p>`
     : '';
 
   const sections: readonly { readonly h2: string; readonly pHtml: string; readonly plainText?: string }[] =
@@ -552,16 +560,20 @@ function renderAuthLegalHtml(
   <meta name="twitter:description" content="${escapedDesc}" />
   <style>
     :root { color-scheme: light dark; }
+    *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; max-width: 760px; margin-inline: auto; padding: 36px 20px; line-height: 1.7; background: #f8fafc; color: #0f172a; }
-    a { color: #1d4ed8; text-decoration: none; font-weight: 500; }
+    main { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+    h1, h2 { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+    a { color: #1d4ed8; text-decoration: none; font-weight: 500; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
     a:hover { text-decoration: underline; }
+    p { overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
     .meta { color: #475569; font-size: 0.9rem; margin-top: -6px; margin-bottom: 18px; }
-    .hub-banner { padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(37, 99, 235, 0.35); background: rgba(37, 99, 235, 0.08); margin-bottom: 16px; }
-    .card { padding: 18px 20px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.35); margin-bottom: 14px; }
+    .hub-banner { padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(37, 99, 235, 0.35); background: rgba(37, 99, 235, 0.08); margin-bottom: 16px; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+    .card { padding: 18px 20px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.35); margin-bottom: 14px; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
     .card h2 { margin: 0 0 8px; font-size: 1.05rem; }
-    .card p { margin: 0; overflow-wrap: anywhere; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; overflow-wrap: anywhere; }
-    nav { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; font-size: 0.92rem; }
+    .card p { margin: 0; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+    nav { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; font-size: 0.92rem; max-width: 100%; }
     @media (prefers-color-scheme: dark) {
       body { background: #0b1120; color: #f1f5f9; }
       a { color: #60a5fa; }
