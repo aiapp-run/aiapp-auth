@@ -351,4 +351,44 @@ describe('auth-ui shared form validation', () => {
     assert.ok(recoverySrc.includes("isFieldInvalid('newPassword')"));
     assert.ok(recoverySrc.includes("isFieldInvalid('confirmPassword')"));
   });
+
+  it('keeps registration consent legal links atomic at 320px without mid-phrase breaking or horizontal overflow (R9 §1 C)', () => {
+    const sharedFormSrc = readFileSync(resolve(HERE, '../src/components/EmailPasswordAuthForm.vue'), 'utf8');
+    const indexHtml = readFileSync(resolve(HERE, '../index.html'), 'utf8');
+
+    // Both Terms and Privacy Policy consent links carry the atomic link class inside a wrappable text span
+    assert.ok(sharedFormSrc.includes('class="domon-auth-consent-text"'));
+    const atomicLinkMatches = sharedFormSrc.match(/class="domon-auth-consent-link"/g) ?? [];
+    assert.equal(atomicLinkMatches.length, 2, 'both Terms and Privacy Policy consent links must use domon-auth-consent-link');
+
+    // Consent wrapper text wraps normally with min-width: 0 to prevent flex overflow at 320px
+    const consentTextMatch = indexHtml.match(/\.domon-auth-consent-text\s*\{([^}]*)\}/);
+    assert.ok(consentTextMatch !== null, 'missing .domon-auth-consent-text CSS block');
+    const consentTextCss = consentTextMatch[1] ?? '';
+    assert.match(consentTextCss, /min-width:\s*0/);
+    assert.match(consentTextCss, /white-space:\s*normal/);
+    assert.match(consentTextCss, /overflow-wrap:\s*break-word/);
+
+    // Inline legal links wrap as atomic non-breaking whole phrases with touch-friendly vertical padding
+    const consentLinkMatch = indexHtml.match(/\.domon-auth-consent a,\s*\.domon-auth-consent-link\s*\{([^}]*)\}/);
+    assert.ok(consentLinkMatch !== null, 'missing .domon-auth-consent-link CSS block');
+    const consentLinkCss = consentLinkMatch[1] ?? '';
+    assert.match(consentLinkCss, /display:\s*inline-block/);
+    assert.match(consentLinkCss, /white-space:\s*nowrap/);
+    assert.match(consentLinkCss, /max-width:\s*100%/);
+    assert.match(consentLinkCss, /padding:\s*2px 0/);
+
+    // Footer legal links also avoid mid-phrase wrapping and keyboard focus remains visible
+    const footerLinkMatch = indexHtml.match(/\.domon-auth-legal a\s*\{([^}]*)\}/);
+    assert.ok(footerLinkMatch !== null, 'missing .domon-auth-legal a CSS block');
+    assert.match(footerLinkMatch[1] ?? '', /white-space:\s*nowrap/);
+    assert.match(footerLinkMatch[1] ?? '', /display:\s*inline-block/);
+    assert.match(indexHtml, /:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--color-focus\)/);
+
+    // Chinese & English legal link labels stay concise phrases that never overflow a 320px card
+    assert.equal(AUTH_MESSAGES['zh-CN']['auth.termsLink'], '服务条款');
+    assert.equal(AUTH_MESSAGES['zh-CN']['auth.privacyPolicyLink'], '隐私政策');
+    assert.equal(AUTH_MESSAGES.en['auth.termsLink'], 'Terms');
+    assert.equal(AUTH_MESSAGES.en['auth.privacyPolicyLink'], 'Privacy Policy');
+  });
 });

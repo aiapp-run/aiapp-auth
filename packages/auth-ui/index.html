@@ -304,19 +304,32 @@
         gap: 8px;
         font-size: 0.84rem;
         color: var(--color-muted);
-        line-height: 1.45;
+        line-height: 1.5;
         cursor: pointer;
+        max-width: 100%;
+      }
+      .domon-auth-consent-text {
+        flex: 1 1 auto;
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: break-word;
       }
       .domon-auth-consent input[type="checkbox"] {
         width: 16px;
         height: 16px;
         padding: 0;
-        margin: 3px 0 0;
+        margin: 4px 0 0;
         flex: 0 0 16px;
         accent-color: var(--color-primary);
         cursor: pointer;
       }
-      .domon-auth-consent a {
+      .domon-auth-consent a,
+      .domon-auth-consent-link {
+        display: inline-block;
+        white-space: nowrap;
+        max-width: 100%;
+        padding: 2px 0;
+        border-radius: 3px;
         color: var(--color-link);
         text-decoration: underline;
         text-underline-offset: 2px;
@@ -352,6 +365,9 @@
         color: var(--color-muted);
       }
       .domon-auth-legal a {
+        display: inline-block;
+        white-space: nowrap;
+        padding: 2px 0;
         color: var(--color-muted);
         text-decoration: underline;
         text-underline-offset: 3px;

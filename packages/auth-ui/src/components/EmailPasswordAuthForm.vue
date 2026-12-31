@@ -177,13 +177,15 @@ defineExpose({
         :aria-invalid="formError.isFieldInvalid('terms')"
         @change="formError.clearErrorForField('terms')"
       />
-      <span>
+      <span class="domon-auth-consent-text">
         {{ t('auth.acceptTermsPrefix') }}<a
+          class="domon-auth-consent-link"
           :href="localizedBrandLegalUrl(brand.termsUrl ?? '/terms', authLocale)"
           target="_blank"
           rel="noopener noreferrer"
           @click.stop
         >{{ t('auth.termsLink') }}</a>{{ t('auth.acceptTermsAnd') }}<a
+          class="domon-auth-consent-link"
           :href="localizedBrandLegalUrl(brand.privacyUrl ?? '/privacy', authLocale)"
           target="_blank"
           rel="noopener noreferrer"
