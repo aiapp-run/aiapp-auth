@@ -635,7 +635,8 @@ describe('GET /api/auth/brand white-label configuration', () => {
     );
     expect(zhPrivacyRes.status).toBe(200);
     const zhPrivacyHtml = await zhPrivacyRes.text();
-    expect(zhPrivacyHtml).toContain('href="mailto:sandbox-support@domon.local"');
+    expect(zhPrivacyHtml).not.toContain('mailto:');
+    expect(zhPrivacyHtml).toContain('sandbox-support@domon.local（沙箱示例，不接收邮件');
     expect(zhPrivacyHtml).toContain('href="http://domon.aiapp.localhost:21909/support?lang=zh"');
     expect(zhPrivacyHtml).toContain('支持与合规中心');
     expect(zhPrivacyHtml).toContain(

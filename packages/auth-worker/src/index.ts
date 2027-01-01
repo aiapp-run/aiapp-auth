@@ -395,7 +395,9 @@ function renderAuthLegalHtml(
       ? `Operating entity: ${escapeLegalHtml(operatorName)}${operatorAddress ? ` (Address: ${escapeLegalHtml(operatorAddress)})` : ''}`
       : 'Operating entity: Self-hosted identity instance (operated by the deploying organization)';
   const emailLinkHtml = safeEmail
-    ? `<a href="mailto:${escapeLegalHtml(safeEmail)}">${escapeLegalHtml(safeEmail)}</a>`
+    ? safeEmail.toLowerCase().endsWith('.local')
+      ? escapeLegalHtml(safeEmail) + (isZh ? '（沙箱示例，不接收邮件。请勿发送敏感资料。）' : ' (sandbox example; this address does not receive email. Do not send sensitive information.)')
+      : `<a href="mailto:${escapeLegalHtml(safeEmail)}">${escapeLegalHtml(safeEmail)}</a>`
     : '';
   const hubSupportLinkHtml = hubOrigin
     ? `<a href="${escapeLegalHtml(`${hubOrigin}/support?lang=${isZh ? 'zh' : 'en'}`)}">${isZh ? '支持与合规中心' : 'Support &amp; Compliance Center'}</a>`
