@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { signIn, signUp } from '../lib/auth-client';
+import { nextAuthModeFromTabKey } from '../lib/auth-mode-tabs';
 import { localizedBrandLegalUrl, type AuthBrandConfig } from '../lib/brand';
 import {
   createFormErrorState,
@@ -37,6 +38,8 @@ const acceptedTerms = ref(false);
 const emailInput = ref<HTMLInputElement | null>(null);
 const passwordInput = ref<HTMLInputElement | null>(null);
 const termsInput = ref<HTMLInputElement | null>(null);
+const loginTab = ref<HTMLButtonElement | null>(null);
+const registerTab = ref<HTMLButtonElement | null>(null);
 const formError = createFormErrorState<AuthFormField>();
 const displayedError = formError.displayedError;
 
@@ -45,6 +48,14 @@ function switchMode(next: 'login' | 'register'): void {
     emit('update:mode', next);
   }
   formError.clearError();
+}
+
+function handleTabKeydown(current: 'login' | 'register', event: KeyboardEvent): void {
+  const next = nextAuthModeFromTabKey(event.key, current);
+  if (next === null) return;
+  event.preventDefault();
+  switchMode(next);
+  (next === 'login' ? loginTab : registerTab).value?.focus();
 }
 
 watch(
@@ -119,18 +130,24 @@ defineExpose({
 <template>
   <div class="domon-auth-tabs" role="tablist">
     <button
+      ref="loginTab"
       type="button"
       role="tab"
       :aria-selected="mode === 'login'"
+      :tabindex="mode === 'login' ? 0 : -1"
       @click="switchMode('login')"
+      @keydown="handleTabKeydown('login', $event)"
     >
       {{ t('auth.signInTab') }}
     </button>
     <button
+      ref="registerTab"
       type="button"
       role="tab"
       :aria-selected="mode === 'register'"
+      :tabindex="mode === 'register' ? 0 : -1"
       @click="switchMode('register')"
+      @keydown="handleTabKeydown('register', $event)"
     >
       {{ t('auth.registerTab') }}
     </button>
